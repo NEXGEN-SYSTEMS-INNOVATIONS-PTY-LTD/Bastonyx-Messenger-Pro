@@ -1,0 +1,475 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isRoomMember(roomId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/relayRooms/$(roomId)/members/$(request.auth.uid));
+    }
+
+    function isRoomOwner(roomId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/relayRooms/$(roomId)).data.ownerUid == request.auth.uid;
+    }
+
+    // Validation Blueprint: PublicKeyProfile (strictly non-PII)
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'handle',
+          'publicKeySpkiBase64',
+          'signingKeySpkiBase64',
+          'fingerprint',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'handle',
+          'publicKeySpkiBase64',
+          'signingKeySpkiBase64',
+          'fingerprint',
+          'updatedAt'
+        ])
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 48
+        && data.publicKeySpkiBase64 is string && data.publicKeySpkiBase64.size() >= 16 && data.publicKeySpkiBase64.size() <= 512
+        && data.signingKeySpkiBase64 is string && data.signingKeySpkiBase64.size() >= 16 && data.signingKeySpkiBase64.size() <= 512
+        && data.fingerprint is string && data.fingerprint.size() >= 8 && data.fingerprint.size() <= 120
+        && data.updatedAt == request.time;
+    }
+
+    // Validation Blueprint: UserRoomRef
+    function isValidUserRoomRef(data, roomId) {
+      return data.keys().hasAll(['roomId', 'title', 'channelType', 'inviteCode', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['roomId', 'title', 'channelType', 'inviteCode', 'role', 'joinedAt'])
+        && data.roomId == roomId
+        && isValidId(data.roomId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.channelType in ['direct', 'group', 'channel']
+        && data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 64 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.role in ['owner', 'member']
+        && data.joinedAt == request.time;
+    }
+
+    // Validation Blueprint: RelayRoom (zero-knowledge: no raw roomSeedBase64 required)
+    function isValidRelayRoom(data, roomId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'channelType',
+          'ownerUid',
+          'inviteCode',
+          'keyEpoch',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'channelType',
+          'ownerUid',
+          'inviteCode',
+          'keyEpoch',
+          'keyExchangeMode',
+          'roomSeedBase64',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == roomId
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.channelType in ['direct', 'group', 'channel']
+        && isValidId(data.ownerUid)
+        && data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 64 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.keyEpoch is number && data.keyEpoch >= 1 && data.keyEpoch <= 1000000
+        && (!('keyExchangeMode' in data) || data.keyExchangeMode == 'ecdh-p384-wrapped')
+        && (!('roomSeedBase64' in data) || (data.roomSeedBase64 is string && data.roomSeedBase64.size() >= 16 && data.roomSeedBase64.size() <= 256))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // Validation Blueprint: RoomMember (stores ECDH public key + per-member wrapped room key)
+    function isValidRoomMember(data, memberUid) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'handle',
+          'fingerprint',
+          'publicKeySpkiBase64',
+          'wrappedRoomKey',
+          'wrappedKeyEpoch',
+          'role',
+          'inviteCode',
+          'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'handle',
+          'fingerprint',
+          'publicKeySpkiBase64',
+          'wrappedRoomKey',
+          'wrappedKeyEpoch',
+          'role',
+          'inviteCode',
+          'joinedAt'
+        ])
+        && data.uid == memberUid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 48
+        && data.fingerprint is string && data.fingerprint.size() >= 8 && data.fingerprint.size() <= 120
+        && data.publicKeySpkiBase64 is string && data.publicKeySpkiBase64.size() >= 16 && data.publicKeySpkiBase64.size() <= 512
+        && data.wrappedRoomKey is string && data.wrappedRoomKey.size() >= 32 && data.wrappedRoomKey.size() <= 2048
+        && data.wrappedKeyEpoch is number && data.wrappedKeyEpoch >= 1 && data.wrappedKeyEpoch <= 1000000
+        && data.role in ['owner', 'member']
+        && data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 64 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.joinedAt is timestamp;
+    }
+
+    // Validation Blueprint: RoomInvite (stores invite-secret-encrypted room seed ciphertext)
+    function isValidRoomInvite(data, inviteCode) {
+      return data.keys().hasAll([
+          'code',
+          'roomId',
+          'roomTitle',
+          'channelType',
+          'creatorUid',
+          'encryptedRoomSeed',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'code',
+          'roomId',
+          'roomTitle',
+          'channelType',
+          'creatorUid',
+          'encryptedRoomSeed',
+          'status',
+          'createdAt'
+        ])
+        && data.code == inviteCode
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 64 && data.code.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.roomId)
+        && data.roomTitle is string && data.roomTitle.size() >= 1 && data.roomTitle.size() <= 120
+        && data.channelType in ['direct', 'group', 'channel']
+        && isValidId(data.creatorUid)
+        && data.encryptedRoomSeed is string && data.encryptedRoomSeed.size() >= 32 && data.encryptedRoomSeed.size() <= 2048
+        && data.status in ['active', 'revoked']
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: EncryptedPacket (includes Firestore TTL expireAt timestamp)
+    function isValidEncryptedPacket(data, roomId, packetId) {
+      return data.keys().hasAll([
+          'id',
+          'roomId',
+          'senderUid',
+          'senderName',
+          'senderHandle',
+          'cipher',
+          'ciphertextBase64',
+          'ivHex',
+          'saltHex',
+          'signatureBase64',
+          'keyEpoch',
+          'burnSeconds',
+          'expiresAtMs',
+          'expireAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'roomId',
+          'senderUid',
+          'senderName',
+          'senderHandle',
+          'cipher',
+          'ciphertextBase64',
+          'ivHex',
+          'saltHex',
+          'signatureBase64',
+          'keyEpoch',
+          'replyToId',
+          'burnSeconds',
+          'expiresAtMs',
+          'expireAt',
+          'createdAt'
+        ])
+        && data.id == packetId
+        && isValidId(data.id)
+        && data.roomId == roomId
+        && isValidId(data.roomId)
+        && data.senderUid == request.auth.uid
+        && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.senderHandle is string && data.senderHandle.size() >= 2 && data.senderHandle.size() <= 48
+        && data.cipher == 'AES-256-GCM'
+        && data.ciphertextBase64 is string && data.ciphertextBase64.size() >= 4 && data.ciphertextBase64.size() <= 32768
+        && data.ivHex is string && data.ivHex.size() >= 24 && data.ivHex.size() <= 32
+        && data.saltHex is string && data.saltHex.size() >= 32 && data.saltHex.size() <= 64
+        && data.signatureBase64 is string && data.signatureBase64.size() >= 16 && data.signatureBase64.size() <= 512
+        && data.keyEpoch is number && data.keyEpoch >= 1 && data.keyEpoch <= 1000000
+        && (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128))
+        && data.burnSeconds is number && data.burnSeconds >= 60 && data.burnSeconds <= 3600
+        && data.expiresAtMs is number && data.expiresAtMs > 0
+        && data.expireAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // Validation Blueprint: CallSignal (includes Firestore TTL expireAt timestamp)
+    function isValidCallSignal(data, roomId, signalId) {
+      return data.keys().hasAll([
+          'id',
+          'roomId',
+          'callId',
+          'senderUid',
+          'senderName',
+          'signalType',
+          'mode',
+          'payload',
+          'expireAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'roomId',
+          'callId',
+          'senderUid',
+          'senderName',
+          'signalType',
+          'mode',
+          'payload',
+          'expireAt',
+          'createdAt'
+        ])
+        && data.id == signalId
+        && isValidId(data.id)
+        && data.roomId == roomId
+        && isValidId(data.roomId)
+        && isValidId(data.callId)
+        && data.senderUid == request.auth.uid
+        && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.signalType in ['offer', 'answer', 'ice', 'hangup']
+        && data.mode in ['voice', 'video']
+        && data.payload is string && data.payload.size() <= 16384
+        && data.expireAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    match /profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(userId) && isOwner(userId) && isValidProfile(incoming(), userId);
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'handle',
+          'publicKeySpkiBase64',
+          'signingKeySpkiBase64',
+          'fingerprint',
+          'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    match /users/{userId}/roomRefs/{roomId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(roomId) && isOwner(userId);
+      allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(roomId)
+        && isOwner(userId)
+        && isValidUserRoomRef(incoming(), roomId)
+        && existsAfter(/databases/$(database)/documents/relayRooms/$(roomId)/members/$(userId));
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(roomId) && isOwner(userId);
+    }
+
+    match /roomInvites/{inviteCode} {
+      // Single-document get only (non-enumerable invite codes)
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && isValidRoomInvite(incoming(), inviteCode)
+        && incoming().creatorUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/relayRooms/$(incoming().roomId));
+      allow update: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && isValidRoomInvite(incoming(), inviteCode)
+        && existing().creatorUid == request.auth.uid
+        && existing().status == 'active'
+        && incoming().code == existing().code
+        && incoming().roomId == existing().roomId
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (incoming().status == 'revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+          ||
+          (incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['encryptedRoomSeed']))
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && existing().creatorUid == request.auth.uid;
+    }
+
+    match /relayRooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) && isRoomMember(roomId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidRelayRoom(incoming(), roomId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().keyExchangeMode == 'ecdh-p384-wrapped'
+        && !('roomSeedBase64' in incoming())
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/relayRooms/$(roomId)/members/$(request.auth.uid));
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidRelayRoom(incoming(), roomId)
+        && isRoomMember(roomId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && !('roomSeedBase64' in incoming())
+        && (
+          // Action: Rotate key epoch (any room member; per-member wrapped keys rotated atomically)
+          (incoming().keyEpoch == existing().keyEpoch + 1
+            && incoming().keyExchangeMode == 'ecdh-p384-wrapped'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['keyEpoch', 'keyExchangeMode', 'updatedAt']))
+          ||
+          // Action: Update title (owner only)
+          (existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(roomId)
+        && existing().ownerUid == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(memberUid) && isRoomMember(roomId);
+        allow list: if isSignedIn() && isValidId(roomId) && isRoomMember(roomId);
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(memberUid)
+          && isValidRoomMember(incoming(), memberUid)
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && (
+            // Action 1: Room creator bootstrapping own owner membership atomically with room
+            (incoming().role == 'owner'
+              && getAfter(/databases/$(database)/documents/relayRooms/$(roomId)).data.ownerUid == request.auth.uid)
+            ||
+            // Action 2: Invited user joining via an active roomInvites document
+            (incoming().role == 'member'
+              && exists(/databases/$(database)/documents/relayRooms/$(roomId))
+              && get(/databases/$(database)/documents/roomInvites/$(incoming().inviteCode)).data.roomId == roomId
+              && get(/databases/$(database)/documents/roomInvites/$(incoming().inviteCode)).data.status == 'active')
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(memberUid)
+          && isValidRoomMember(incoming(), memberUid)
+          && isRoomMember(roomId)
+          && incoming().uid == existing().uid
+          && incoming().displayName == existing().displayName
+          && incoming().handle == existing().handle
+          && incoming().role == existing().role
+          && incoming().inviteCode == existing().inviteCode
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            // Action 1: Any room member rotating per-member ECDH wrapped room key for a new epoch
+            (incoming().wrappedKeyEpoch == existing().wrappedKeyEpoch + 1
+              && incoming().publicKeySpkiBase64 == existing().publicKeySpkiBase64
+              && incoming().fingerprint == existing().fingerprint
+              && incoming().diff(existing()).affectedKeys().hasOnly(['wrappedRoomKey', 'wrappedKeyEpoch']))
+            ||
+            // Action 2: Member refreshing their own device public key and re-wrapping room key
+            (memberUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['publicKeySpkiBase64', 'fingerprint', 'wrappedRoomKey', 'wrappedKeyEpoch']))
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(memberUid)
+          && (memberUid == request.auth.uid || isRoomOwner(roomId));
+      }
+
+      match /packets/{packetId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(packetId) && isRoomMember(roomId);
+        allow list: if isSignedIn() && isValidId(roomId) && isRoomMember(roomId);
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(packetId)
+          && isValidEncryptedPacket(incoming(), roomId, packetId)
+          && isRoomMember(roomId);
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(packetId)
+          && isRoomMember(roomId)
+          && (existing().senderUid == request.auth.uid || isRoomOwner(roomId));
+      }
+
+      match /callSignals/{signalId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(signalId) && isRoomMember(roomId);
+        allow list: if isSignedIn() && isValidId(roomId) && isRoomMember(roomId);
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && isValidCallSignal(incoming(), roomId, signalId)
+          && isRoomMember(roomId);
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && isRoomMember(roomId);
+      }
+    }
+  }
+}

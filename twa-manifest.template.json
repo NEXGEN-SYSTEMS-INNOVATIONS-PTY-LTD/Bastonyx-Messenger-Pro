@@ -1,0 +1,56 @@
+{
+  "packageId": "com.bastonyx.messenger",
+  "host": "app.bastonyx.example",
+  "name": "Bastonyx Messenger",
+  "launcherName": "Bastonyx",
+  "display": "standalone",
+  "themeColor": "#090E17",
+  "themeColorDark": "#090E17",
+  "navigationColor": "#090E17",
+  "navigationColorDark": "#090E17",
+  "navigationDividerColor": "#233047",
+  "navigationDividerColorDark": "#233047",
+  "backgroundColor": "#090E17",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://app.bastonyx.example/pwa-512x512.png",
+  "maskableIconUrl": "https://app.bastonyx.example/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 250,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "bastonyx-upload"
+  },
+  "appVersionName": "2.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Encrypted Chats",
+      "shortName": "Chats",
+      "url": "/?view=transcripts",
+      "chosenIconUrl": "https://app.bastonyx.example/pwa-192x192.png"
+    },
+    {
+      "name": "Contacts & Invites",
+      "shortName": "Contacts",
+      "url": "/?view=contacts",
+      "chosenIconUrl": "https://app.bastonyx.example/pwa-192x192.png"
+    },
+    {
+      "name": "Encrypted Backups",
+      "shortName": "Backups",
+      "url": "/?view=backup",
+      "chosenIconUrl": "https://app.bastonyx.example/pwa-192x192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://app.bastonyx.example/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "minSdkVersion": 23
+}

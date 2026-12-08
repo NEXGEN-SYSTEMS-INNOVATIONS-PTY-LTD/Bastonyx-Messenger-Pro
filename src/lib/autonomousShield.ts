@@ -13,6 +13,7 @@ export interface LocalAccountRecord {
   passHashHex: string;
   twoFaEnabled: boolean;
   twoFaSecret: string | null;
+  recoveryCodeHashes?: string[];
   createdAt: string;
 }
 
@@ -167,6 +168,29 @@ export function generateBase32Secret(): string {
     .join('');
 }
 
+/** Generates 8 single-use 2FA recovery codes formatted as XXXX-XXXX. */
+export function generateRecoveryCodes(count = 8): string[] {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const codes: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    const raw = Array.from(bytes)
+      .map((b) => alphabet[b % alphabet.length])
+      .join('');
+    codes.push(`${raw.slice(0, 4)}-${raw.slice(4, 8)}`);
+  }
+  return codes;
+}
+
+export async function hashRecoveryCode(code: string): Promise<string> {
+  const normalized = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const data = new TextEncoder().encode(`bastonyx-recovery-v2|${normalized}`);
+  const digest = await crypto.subtle.digest('SHA-384', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 export async function hashPassphrase(identifier: string, pass: string): Promise<string> {
   const data = new TextEncoder().encode(`bastonyx-auth-v2|${identifier.toLowerCase()}|${pass}`);
   const digest = await crypto.subtle.digest('SHA-384', data);
@@ -198,6 +222,14 @@ export function saveLocalAccount(record: LocalAccountRecord): void {
     localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(record));
   } catch {
     // Ignore storage quota errors in sandboxed previews
+  }
+}
+
+export function clearLocalAccount(): void {
+  try {
+    localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
   }
 }
 

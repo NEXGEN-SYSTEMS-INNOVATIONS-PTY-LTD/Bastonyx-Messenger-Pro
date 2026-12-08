@@ -1,0 +1,457 @@
+{
+  "entities": {
+    "PublicKeyProfile": {
+      "title": "PublicKeyProfile",
+      "description": "Public cryptographic identity card for a verified Bastonyx user (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "publicKeySpkiBase64": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "signingKeySpkiBase64": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "fingerprint": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "handle",
+        "publicKeySpkiBase64",
+        "signingKeySpkiBase64",
+        "fingerprint",
+        "updatedAt"
+      ]
+    },
+    "UserRoomRef": {
+      "title": "UserRoomRef",
+      "description": "User-scoped index entry referencing an encrypted relay room the user belongs to.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "channelType": {
+          "type": "string",
+          "enum": ["direct", "group", "channel"]
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "member"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomId", "title", "channelType", "inviteCode", "role", "joinedAt"]
+    },
+    "RelayRoom": {
+      "title": "RelayRoom",
+      "description": "Zero-knowledge encrypted multi-device relay room metadata (no raw room seed stored).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "channelType": {
+          "type": "string",
+          "enum": ["direct", "group", "channel"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "keyEpoch": {
+          "type": "number"
+        },
+        "keyExchangeMode": {
+          "type": "string",
+          "enum": ["ecdh-p384-wrapped"]
+        },
+        "roomSeedBase64": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 256
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "channelType",
+        "ownerUid",
+        "inviteCode",
+        "keyEpoch",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Verified room participant holding their ECDH P-384 public key and per-member wrapped room key.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "fingerprint": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 120
+        },
+        "publicKeySpkiBase64": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "wrappedRoomKey": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 2048
+        },
+        "wrappedKeyEpoch": {
+          "type": "number"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "member"]
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "handle",
+        "fingerprint",
+        "publicKeySpkiBase64",
+        "wrappedRoomKey",
+        "wrappedKeyEpoch",
+        "role",
+        "inviteCode",
+        "joinedAt"
+      ]
+    },
+    "RoomInvite": {
+      "title": "RoomInvite",
+      "description": "Zero-knowledge invite lookup storing an invite-secret-encrypted room seed ciphertext.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "channelType": {
+          "type": "string",
+          "enum": ["direct", "group", "channel"]
+        },
+        "creatorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "encryptedRoomSeed": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 2048
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "roomId",
+        "roomTitle",
+        "channelType",
+        "creatorUid",
+        "encryptedRoomSeed",
+        "status",
+        "createdAt"
+      ]
+    },
+    "EncryptedPacket": {
+      "title": "EncryptedPacket",
+      "description": "AES-256-GCM ciphertext packet with per-message salt, ECDSA P-384 signature, and server-side TTL timestamp.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "cipher": {
+          "type": "string",
+          "enum": ["AES-256-GCM"]
+        },
+        "ciphertextBase64": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32768
+        },
+        "ivHex": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 32
+        },
+        "saltHex": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 64
+        },
+        "signatureBase64": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "keyEpoch": {
+          "type": "number"
+        },
+        "replyToId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "burnSeconds": {
+          "type": "number"
+        },
+        "expiresAtMs": {
+          "type": "number"
+        },
+        "expireAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "senderUid",
+        "senderName",
+        "senderHandle",
+        "cipher",
+        "ciphertextBase64",
+        "ivHex",
+        "saltHex",
+        "signatureBase64",
+        "keyEpoch",
+        "burnSeconds",
+        "expiresAtMs",
+        "expireAt",
+        "createdAt"
+      ]
+    },
+    "CallSignal": {
+      "title": "CallSignal",
+      "description": "WebRTC SDP offer/answer and ICE candidate signaling packet with server-side TTL expiration.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "signalType": {
+          "type": "string",
+          "enum": ["offer", "answer", "ice", "hangup"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["voice", "video"]
+        },
+        "payload": {
+          "type": "string",
+          "maxLength": 16384
+        },
+        "expireAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "callId",
+        "senderUid",
+        "senderName",
+        "signalType",
+        "mode",
+        "payload",
+        "expireAt",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicKeyProfile" },
+      "description": "Public cryptographic identity keys for verified users (strictly non-PII)."
+    },
+    "/users/{userId}/roomRefs/{roomId}": {
+      "schema": { "$ref": "#/entities/UserRoomRef" },
+      "description": "Private per-user index of joined encrypted relay rooms."
+    },
+    "/roomInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/RoomInvite" },
+      "description": "Lookup documents mapping random BSTX invite codes to encrypted room seeds (get-only, non-listable)."
+    },
+    "/relayRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/RelayRoom" },
+      "description": "Zero-knowledge encrypted relay room metadata and key epoch (never stores raw room seed)."
+    },
+    "/relayRooms/{roomId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Authoritative membership subcollection storing per-member ECDH P-384 wrapped room keys."
+    },
+    "/relayRooms/{roomId}/packets/{packetId}": {
+      "schema": { "$ref": "#/entities/EncryptedPacket" },
+      "description": "AES-256-GCM ciphertext packets signed with ECDSA P-384 with Firestore TTL expireAt field."
+    },
+    "/relayRooms/{roomId}/callSignals/{signalId}": {
+      "schema": { "$ref": "#/entities/CallSignal" },
+      "description": "Ephemeral WebRTC signaling messages for room participants with Firestore TTL expireAt field."
+    }
+  }
+}

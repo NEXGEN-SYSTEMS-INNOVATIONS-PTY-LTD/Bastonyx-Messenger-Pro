@@ -40,6 +40,22 @@ export interface ConversationThread {
   encryption?: ThreadEncryptionInfo;
   messageCount: number;
   lastMessageAt: string;
+  isCloudRoom?: boolean;
+  inviteCode?: string;
+  roomSeedBase64?: string;
+}
+
+export interface MessageE2EEMetadata {
+  cipher: 'AES-256-GCM';
+  keyEpoch: number;
+  ivHex: string;
+  tagBits: 128;
+  signedP384?: boolean;
+  saltHex?: string;
+  ciphertextHex?: string;
+  signatureHex?: string;
+  aadLabel?: string;
+  verified?: boolean;
 }
 
 export interface ChatMessage {
@@ -47,18 +63,16 @@ export interface ChatMessage {
   threadId: string;
   senderName: string;
   senderHandle: string;
+  senderUid?: string;
   timestamp: string;
   body: string;
   attachmentIds: string[];
   isSystem?: boolean;
   expiresAt?: number;
-  e2ee?: {
-    cipher: 'AES-256-GCM';
-    keyEpoch: number;
-    ivHex: string;
-    tagBits: 128;
-    signedP384?: boolean;
-  };
+  replyToId?: string;
+  replyPreview?: string;
+  isCloudSynced?: boolean;
+  e2ee?: MessageE2EEMetadata;
 }
 
 export interface AttachmentFile {
@@ -110,4 +124,4 @@ export interface ToastNotification {
   detail?: string;
 }
 
-export type ActiveView = 'transcripts' | 'files' | 'import' | 'backup' | 'themes';
+export type ActiveView = 'transcripts' | 'contacts' | 'files' | 'import' | 'backup' | 'themes';

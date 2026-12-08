@@ -1,54 +1,79 @@
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  reauthenticateWithPopup,
+  signInWithPopup,
+  type User,
+} from 'firebase/auth';
+import { auth } from './firebase';
+
 // Least-privilege scope: access ONLY encrypted .bstx backup files created by Bastonyx Messenger
 export const SCOPES = ['https://www.googleapis.com/auth/drive.file'];
 
-export interface DriveAuthUser {
-  uid: string;
-  email: string | null;
-  displayName: string | null;
+const provider = new GoogleAuthProvider();
+for (const scope of SCOPES) {
+  provider.addScope(scope);
 }
+provider.setCustomParameters({ prompt: 'select_account' });
 
+let isSigningIn = false;
 // Strictly in-memory OAuth access token cache — never stored in localStorage or sessionStorage
 let cachedAccessToken: string | null = null;
-let cachedUser: DriveAuthUser | null = null;
 
-/**
- * Returns whether a Google Drive OAuth client ID is configured in the environment.
- * Local .bstx encrypted backups work fully offline without Google Drive configuration.
- */
 export function isDriveSyncConfigured(): boolean {
-  return Boolean(import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID);
+  return true;
 }
 
 export function initDriveAuth(
-  onAuthSuccess?: (user: DriveAuthUser, token: string) => void,
-  onAuthFailure?: () => void
+  onAuthChange: (user: User | null, accessToken: string | null) => void
 ): () => void {
-  if (cachedUser && cachedAccessToken) {
-    onAuthSuccess?.(cachedUser, cachedAccessToken);
-  } else {
-    onAuthFailure?.();
-  }
-  return () => {
-    // No persistent listener when running in memory-only local mode
-  };
+  return onAuthStateChanged(auth, (user: User | null) => {
+    if (user) {
+      if (cachedAccessToken) {
+        onAuthChange(user, cachedAccessToken);
+      } else if (!isSigningIn) {
+        cachedAccessToken = null;
+        onAuthChange(user, null);
+      }
+    } else {
+      cachedAccessToken = null;
+      onAuthChange(null, null);
+    }
+  });
 }
 
-export async function signInForDriveBackup(): Promise<{ user: DriveAuthUser; accessToken: string }> {
-  if (!isDriveSyncConfigured()) {
-    throw new Error(
-      'Google Drive OAuth is not connected in this workspace yet. You can still create, download, and restore encrypted .bstx backups locally.'
-    );
+export async function signInWithGoogleWorkspace(): Promise<{
+  user: User;
+  accessToken: string;
+}> {
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error('Could not obtain Google Drive permission. Please sign in again.');
+    }
+    cachedAccessToken = credential.accessToken;
+    return { user: result.user, accessToken: cachedAccessToken };
+  } finally {
+    isSigningIn = false;
   }
-  throw new Error(
-    'Google Drive OAuth requires interactive Workspace OAuth configuration before requesting tokens.'
-  );
+}
+
+export async function reauthenticateGoogleWorkspace(user: User): Promise<void> {
+  isSigningIn = true;
+  try {
+    await reauthenticateWithPopup(user, provider);
+  } finally {
+    isSigningIn = false;
+  }
 }
 
 export function getDriveAccessToken(): string | null {
   return cachedAccessToken;
 }
 
-export async function signOutDriveBackup(): Promise<void> {
+export async function signOutGoogleWorkspace(): Promise<void> {
   cachedAccessToken = null;
-  cachedUser = null;
+  await auth.signOut();
 }

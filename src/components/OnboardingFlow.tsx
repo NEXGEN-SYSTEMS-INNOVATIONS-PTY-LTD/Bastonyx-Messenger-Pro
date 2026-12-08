@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronRight, KeyRound, Mail, Phone, ShieldCheck, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, Download, KeyRound, Mail, Phone, ShieldCheck, X } from 'lucide-react';
 import {
   COUNTRY_CODES,
   computeTotpCode,
   evaluatePassphrase,
   generate6DigitCode,
   generateBase32Secret,
+  generateRecoveryCodes,
   getPassphraseError,
   hashPassphrase,
+  hashRecoveryCode,
   saveLocalAccount,
   validateGlobalEmail,
   validateIntlPhone,
@@ -27,24 +29,24 @@ const TOUR_STEPS = [
       'Every thread establishes ephemeral ECDH P-384 keys, HKDF-SHA384 derivation, ECDSA P-384 signatures, and AES-256-GCM encryption strictly in memory.',
   },
   {
-    title: '02. Mandatory Burn Timers',
+    title: '02. Multi-Device Encrypted Cloud Relay',
     detail:
-      'Set disappearing message timers between 1 minute and 1 hour. Expired entries are scrubbed automatically from workspace memory.',
+      'Sign in with Google to create or join cross-device cloud rooms via BSTX invite codes. Only AES-256-GCM ciphertext packets ever leave your browser.',
   },
   {
-    title: '03. Encrypted Voice Notes & Calls',
+    title: '03. Encrypted Voice Notes & WebRTC Calls',
     detail:
-      'Record in-memory voice notes with MediaRecorder or launch isolated voice/video call sessions featuring 15-second automatic key rotation and SAS codes.',
+      'Record in-memory voice notes with MediaRecorder or launch isolated voice/video calls with live camera preview, WebRTC signaling, SAS codes, and 15-second key rotation.',
   },
   {
-    title: '04. Portable .bstx Backups',
+    title: '04. Portable .bstx Backups & Google Drive Sync',
     detail:
-      'Seal conversations, media blobs, and custom themes into 600,000-round PBKDF2 + AES-256-GCM .bstx archives whenever you need offline persistence.',
+      'Seal conversations, media blobs, and custom themes into 600,000-round PBKDF2 + AES-256-GCM .bstx archives—download locally, dry-run verify, or sync with Google Drive.',
   },
   {
-    title: '05. Autonomous Privacy Shield',
+    title: '05. Autonomous Shield & Passphrase Lock',
     detail:
-      'Background relay IP masking, virtual IEEE-802 MAC rotation, and instant tab-switch blur keep your workspace guarded without leaving disk traces.',
+      'Lock the workspace anytime with your SHA-384 passphrase and TOTP/recovery codes, backed by background relay IP masking, virtual MAC rotation, and tab-switch blur.',
   },
 ];
 
@@ -53,7 +55,7 @@ export default function OnboardingFlow({
   onComplete,
   onClose,
 }: OnboardingFlowProps) {
-  const [step, setStep] = useState<'account' | 'verify' | '2fa' | 'tour'>('account');
+  const [step, setStep] = useState<'account' | 'verify' | '2fa' | 'recovery' | 'tour'>('account');
   const [displayName, setDisplayName] = useState(existingAccount?.displayName ?? '');
   const [method, setMethod] = useState<'email' | 'phone'>(existingAccount?.method ?? 'email');
   const [email, setEmail] = useState(existingAccount?.method === 'email' ? existingAccount.identifier : '');
@@ -71,6 +73,10 @@ export default function OnboardingFlow({
   const [twoFaSecret] = useState(() => existingAccount?.twoFaSecret ?? generateBase32Secret());
   const [liveTotp, setLiveTotp] = useState('000000');
   const [totpInput, setTotpInput] = useState('');
+
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
+
   const [tourIndex, setTourIndex] = useState(0);
   const [pendingRecord, setPendingRecord] = useState<LocalAccountRecord | null>(null);
 
@@ -142,6 +148,15 @@ export default function OnboardingFlow({
     }
 
     const passHashHex = await hashPassphrase(verifiedIdentifier, passphrase);
+    let generatedCodes: string[] = [];
+    let recoveryHashes: string[] | undefined;
+
+    if (enable2FA) {
+      generatedCodes = generateRecoveryCodes(8);
+      recoveryHashes = await Promise.all(generatedCodes.map((c) => hashRecoveryCode(c)));
+      setRecoveryCodes(generatedCodes);
+    }
+
     const record: LocalAccountRecord = {
       displayName: displayName.trim(),
       identifier: verifiedIdentifier,
@@ -149,13 +164,35 @@ export default function OnboardingFlow({
       passHashHex,
       twoFaEnabled: enable2FA,
       twoFaSecret: enable2FA ? twoFaSecret : null,
+      recoveryCodeHashes: recoveryHashes,
       createdAt: existingAccount?.createdAt ?? new Date().toISOString(),
     };
 
     saveLocalAccount(record);
     setPendingRecord(record);
     setTourIndex(0);
-    setStep('tour');
+    setStep(enable2FA ? 'recovery' : 'tour');
+  };
+
+  const downloadRecoveryCodes = () => {
+    const content = [
+      'Bastonyx Messenger — Single-Use 2FA Recovery Codes',
+      `Identity: ${verifiedIdentifier}`,
+      `Generated: ${new Date().toISOString()}`,
+      '',
+      ...recoveryCodes.map((c, idx) => `${idx + 1}. ${c}`),
+      '',
+      'Store these codes offline. Each code can unlock your workspace once if your authenticator is unavailable.',
+    ].join('\n');
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'bastonyx-2fa-recovery-codes.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const finishOnboarding = () => {
@@ -172,7 +209,7 @@ export default function OnboardingFlow({
       aria-modal="true"
       aria-labelledby="onboarding-title"
     >
-      <div className="w-full max-w-lg rounded-xl border border-app-border bg-app-surface shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-app-border bg-app-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-app-border px-6 py-4">
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="h-5 w-5 text-app-accent" />
@@ -192,7 +229,7 @@ export default function OnboardingFlow({
 
         <div className="p-6">
           {/* Step Progress */}
-          <div className="mb-5 flex items-center gap-2 text-xs text-app-muted">
+          <div className="mb-5 flex flex-wrap items-center gap-2 text-xs text-app-muted">
             <span className={step === 'account' ? 'font-semibold text-app-accent' : ''}>
               1. Identity
             </span>
@@ -202,11 +239,15 @@ export default function OnboardingFlow({
             </span>
             <span aria-hidden="true">/</span>
             <span className={step === '2fa' ? 'font-semibold text-app-accent' : ''}>
-              3. Optional 2FA
+              3. 2FA
+            </span>
+            <span aria-hidden="true">/</span>
+            <span className={step === 'recovery' ? 'font-semibold text-app-accent' : ''}>
+              4. Recovery Codes
             </span>
             <span aria-hidden="true">/</span>
             <span className={step === 'tour' ? 'font-semibold text-app-accent' : ''}>
-              4. Tour
+              5. Tour
             </span>
           </div>
 
@@ -326,7 +367,7 @@ export default function OnboardingFlow({
 
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-app-muted">
-                  Local Identity Passphrase
+                  Local Identity Passphrase (Used to unlock workspace)
                 </label>
                 <input
                   type="password"
@@ -419,10 +460,10 @@ export default function OnboardingFlow({
               <label className="flex cursor-pointer items-center justify-between rounded-lg border border-app-border bg-app-bg px-4 py-3">
                 <div>
                   <div className="text-sm font-medium text-app-ink">
-                    Enable Time-Based 2FA (TOTP)
+                    Enable Time-Based 2FA (TOTP) + Recovery Codes
                   </div>
                   <div className="text-xs text-app-muted">
-                    Derives a rotating 6-digit SHA-256 verification code every 30 seconds.
+                    Protects workspace unlock with a rotating 6-digit code and 8 single-use recovery codes.
                   </div>
                 </div>
                 <input
@@ -477,11 +518,69 @@ export default function OnboardingFlow({
                   type="submit"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-app-btn px-4 py-2 text-xs font-semibold text-app-btn-fg"
                 >
-                  Save Identity
-                  <Check className="h-3.5 w-3.5" />
+                  {enable2FA ? 'Generate Recovery Codes' : 'Save Identity'}
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </form>
+          )}
+
+          {step === 'recovery' && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-app-ink">
+                  Save Your 8 Single-Use 2FA Recovery Codes
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-app-muted">
+                  Only SHA-384 hashes of these codes are stored locally. Save or download them now
+                  so you can unlock your workspace if your authenticator is unavailable.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-app-border bg-app-bg p-4 font-mono text-xs text-app-ink">
+                {recoveryCodes.map((code) => (
+                  <div
+                    key={code}
+                    className="rounded border border-app-border bg-app-surface px-3 py-1.5 text-center tracking-wider tabular-nums"
+                  >
+                    {code}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(recoveryCodes.join('\n'));
+                      setCopiedRecovery(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 py-1.5 text-xs font-medium text-app-ink hover:border-app-accent-border"
+                  >
+                    {copiedRecovery ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedRecovery ? 'Copied All' : 'Copy All'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadRecoveryCodes}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 py-1.5 text-xs font-medium text-app-ink hover:border-app-accent-border"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download .txt
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setStep('tour')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-app-btn px-4 py-2 text-xs font-semibold text-app-btn-fg"
+                >
+                  I Saved These Codes
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           )}
 
           {step === 'tour' && (

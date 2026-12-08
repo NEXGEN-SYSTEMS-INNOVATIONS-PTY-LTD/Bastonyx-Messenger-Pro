@@ -1,46 +1,97 @@
 import { useState } from 'react';
-import { EyeOff, HelpCircle, Info, KeyRound, RefreshCw, Shield, X } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  EyeOff,
+  FileText,
+  HelpCircle,
+  Info,
+  KeyRound,
+  RefreshCw,
+  Shield,
+  Trash2,
+  UserX,
+  X,
+} from 'lucide-react';
 import type { AutonomousShieldState, LocalAccountRecord } from '../lib/autonomousShield';
+import { buildWebRtcIceConfig } from '../lib/webrtcConfig';
 
 interface HelpAboutModalProps {
   shield: AutonomousShieldState;
   account: LocalAccountRecord | null;
+  googleUser: User | null;
   privacyBlurEnabled: boolean;
   onTogglePrivacyBlur: (enabled: boolean) => void;
   onRotateShield: () => void;
   onOpenAccountSetup: () => void;
+  onClearLocalAccount: () => void;
+  onDeleteCloudAccount: () => Promise<void>;
   onClose: () => void;
 }
 
 const FAQ_ITEMS = [
   {
     q: 'Are conversations or attachments written to browser storage?',
-    a: 'No. Messages, decryption keys, and attachment blobs stay strictly in volatile JavaScript memory. Reloading clears them unless you seal a local encrypted .bstx backup.',
+    a: 'No. Local messages, decryption keys, and attachment blobs stay strictly in volatile JavaScript memory (RAM). Reloading clears them unless you seal an encrypted .bstx backup.',
   },
   {
-    q: 'What cryptographic primitives protect each thread?',
-    a: 'Threads run ephemeral ECDH P-384 key agreement, HKDF-SHA384 key derivation, ECDSA P-384 + SHA-384 packet signing, and AES-256-GCM with 128-bit authentication tags and per-message salts.',
+    q: 'How does zero-knowledge Cloud Relay encryption work?',
+    a: 'Cloud rooms wrap each room seed individually per member using ephemeral ECDH P-384 + HKDF-SHA384 + AES-256-GCM. Invite tokens keep their decryption secret client-side, so Firestore stores only ciphertext packets and wrapped envelopes—never raw room seeds or plaintext.',
   },
   {
     q: 'How are .bstx backup files secured?',
-    a: 'Password and passphrase backups derive keys with 600,000 PBKDF2-SHA256 iterations; 256-bit key mode uses HKDF-SHA256. The 48-byte binary header is authenticated as AES-256-GCM AAD.',
+    a: 'Password and passphrase backups derive keys with 600,000 PBKDF2-SHA256 iterations; 256-bit key mode uses HKDF-SHA256. The 48-byte binary header is authenticated as AES-256-GCM AAD. Google Drive sync uses only the least-privilege drive.file scope.',
   },
   {
-    q: 'How does the disappearing burn timer work?',
-    a: 'Every outgoing message carries an expiration timestamp between 1 minute and 1 hour. A background sweep purges expired messages from memory automatically.',
+    q: 'How does automatic message expiration work?',
+    a: 'Every outgoing message carries a burn timer between 1 minute and 1 hour. Local memory sweeps every second, and Cloud Relay packets plus WebRTC call signals carry Firestore TTL expireAt timestamps for server-side expiration.',
   },
 ];
 
 export default function HelpAboutModal({
   shield,
   account,
+  googleUser,
   privacyBlurEnabled,
   onTogglePrivacyBlur,
   onRotateShield,
   onOpenAccountSetup,
+  onClearLocalAccount,
+  onDeleteCloudAccount,
   onClose,
 }: HelpAboutModalProps) {
-  const [tab, setTab] = useState<'shield' | 'faq' | 'about'>('shield');
+  const [tab, setTab] = useState<'shield' | 'account' | 'faq' | 'about'>('shield');
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingCloud, setDeletingCloud] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const iceBundle = buildWebRtcIceConfig();
+  const privacyPolicyUrl =
+    (import.meta.env.VITE_PRIVACY_POLICY_URL as string | undefined) || '/privacy-policy.html';
+  const deletionPolicyUrl =
+    (import.meta.env.VITE_ACCOUNT_DELETION_URL as string | undefined) || '/delete-account.html';
+  const termsUrl = (import.meta.env.VITE_TERMS_URL as string | undefined) || '/terms.html';
+
+  const handleConfirmCloudDeletion = async () => {
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
+    setDeletingCloud(true);
+    setDeleteError(null);
+    try {
+      await onDeleteCloudAccount();
+      setDeleteConfirmText('');
+      onClose();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to complete account deletion. Please try again.'
+      );
+    } finally {
+      setDeletingCloud(false);
+    }
+  };
 
   return (
     <div
@@ -49,12 +100,12 @@ export default function HelpAboutModal({
       aria-modal="true"
       aria-labelledby="help-modal-title"
     >
-      <div className="w-full max-w-xl rounded-xl border border-app-border bg-app-surface shadow-2xl">
+      <div className="w-full max-w-2xl rounded-xl border border-app-border bg-app-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-app-border px-6 py-4">
           <div className="flex items-center gap-2.5">
             <Shield className="h-5 w-5 text-app-accent" />
             <h2 id="help-modal-title" className="text-base font-semibold text-app-ink">
-              Privacy Shield & Security Reference
+              Privacy Shield, Account &amp; Legal
             </h2>
           </div>
           <button
@@ -67,13 +118,14 @@ export default function HelpAboutModal({
           </button>
         </div>
 
-        <div className="border-b border-app-border px-6 py-2.5">
+        <div className="overflow-x-auto border-b border-app-border px-6 py-2.5">
           <div className="inline-flex gap-1 rounded-lg bg-app-bg p-1">
             {(
               [
-                { id: 'shield', label: 'Autonomous Shield', icon: Shield },
+                { id: 'shield', label: 'Privacy Shield', icon: Shield },
+                { id: 'account', label: 'Account & Data', icon: UserX },
                 { id: 'faq', label: 'Security FAQ', icon: HelpCircle },
-                { id: 'about', label: 'About', icon: Info },
+                { id: 'about', label: 'Legal & Readiness', icon: Info },
               ] as const
             ).map(({ id, label, icon: Icon }) => (
               <button
@@ -142,10 +194,14 @@ export default function HelpAboutModal({
                   <KeyRound className="h-4 w-4 text-app-accent" />
                   <div className="text-xs">
                     <div className="font-medium text-app-ink">
-                      {account ? `${account.displayName} (${account.identifier})` : 'Guest Ephemeral Identity'}
+                      {account
+                        ? `${account.displayName} (${account.identifier})`
+                        : 'Guest Ephemeral Identity'}
                     </div>
                     <div className="text-app-muted">
-                      {account?.twoFaEnabled ? 'TOTP 2FA enabled' : '2FA optional · configure in Identity Setup'}
+                      {account?.twoFaEnabled
+                        ? 'TOTP 2FA & Recovery Codes enabled'
+                        : '2FA optional · configure in Identity Setup'}
                     </div>
                   </div>
                 </div>
@@ -168,8 +224,112 @@ export default function HelpAboutModal({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-app-btn px-4 py-2 text-xs font-semibold text-app-btn-fg"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  Rotate Relay IP & Virtual MAC Now
+                  Rotate Relay IP &amp; Virtual MAC Now
                 </button>
+              </div>
+            </div>
+          )}
+
+          {tab === 'account' && (
+            <div className="space-y-4">
+              {/* Local Identity Lock Screen record */}
+              <div className="rounded-lg border border-app-border bg-app-bg p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-app-ink">
+                      Local Device Identity &amp; Lock Screen
+                    </div>
+                    <div className="mt-0.5 text-xs text-app-muted">
+                      {account
+                        ? `Configured locally for ${account.displayName} (${account.identifier}).`
+                        : 'No local identity lock screen record stored on this device.'}
+                    </div>
+                  </div>
+                  {account && (
+                    <button
+                      type="button"
+                      onClick={onClearLocalAccount}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs font-medium text-app-ink hover:border-red-500/40 hover:text-red-400 whitespace-nowrap"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove Local Identity
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Google Play Mandatory Permanent Cloud Account & Data Deletion */}
+              <div className="rounded-lg border border-red-500/35 bg-red-500/5 p-4 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+                  <div>
+                    <h3 className="text-sm font-semibold text-app-ink">
+                      Permanently Delete Cloud Account &amp; Data
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-app-muted">
+                      Complies with Google Play Data Safety deletion requirements. Permanently
+                      removes your Firebase Authentication account, public cryptographic profile (
+                      <code className="text-app-ink">/profiles</code>), room refs, cloud room
+                      memberships, owned rooms/invites, local identity record, and volatile RAM
+                      workspace. Encrypted <code className="text-app-ink">.bstx</code> backups in
+                      your personal Google Drive remain under your control and can be deleted in
+                      Backups or Google Drive.
+                    </p>
+                  </div>
+                </div>
+
+                {googleUser ? (
+                  <div className="space-y-2.5 border-t border-red-500/20 pt-3">
+                    <div className="text-xs text-app-muted">
+                      Signed in as{' '}
+                      <strong className="text-app-ink">
+                        {googleUser.email ?? googleUser.displayName ?? googleUser.uid}
+                      </strong>
+                    </div>
+
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={deleteConfirmText}
+                        onChange={(e) => setDeleteConfirmText(e.target.value)}
+                        placeholder='Type "DELETE" to confirm permanent erasure'
+                        className="flex-1 rounded-lg border border-app-border bg-app-bg px-3 py-2 font-mono text-xs text-app-ink placeholder:text-app-muted focus:border-red-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          deletingCloud || deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+                        }
+                        onClick={() => void handleConfirmCloudDeletion()}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-opacity hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap shrink-0"
+                      >
+                        <UserX className="h-3.5 w-3.5" />
+                        {deletingCloud ? 'Deleting Account...' : 'Delete Cloud Account'}
+                      </button>
+                    </div>
+
+                    {deleteError && (
+                      <div className="text-xs text-red-400" role="alert">
+                        {deleteError}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-app-border bg-app-bg px-3 py-2 text-xs text-app-muted">
+                    You are not currently signed in with Google. Sign in via{' '}
+                    <strong className="text-app-ink">Backups</strong> to delete an existing cloud
+                    account, or review{' '}
+                    <a
+                      href={deletionPolicyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-app-accent underline"
+                    >
+                      public deletion instructions
+                    </a>
+                    .
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -186,16 +346,79 @@ export default function HelpAboutModal({
           )}
 
           {tab === 'about' && (
-            <div className="space-y-3 text-sm text-app-muted">
-              <h3 className="text-base font-semibold text-app-ink">Bastonyx Messenger</h3>
-              <p className="leading-relaxed">
-                Memory-only private messaging workspace combining CNSA-aligned Web Crypto (ECDH
-                P-384, ECDSA P-384, HKDF-SHA384, AES-256-GCM), mandatory disappearing burn timers,
-                MediaRecorder voice notes, isolated encrypted calls, and portable PBKDF2-protected
-                .bstx backup archives.
-              </p>
+            <div className="space-y-4 text-sm text-app-muted">
+              <div>
+                <h3 className="text-base font-semibold text-app-ink">Bastonyx Messenger v2.0</h3>
+                <p className="mt-1 text-xs leading-relaxed">
+                  Zero-knowledge, memory-only private messaging PWA utilizing standard Web Crypto
+                  API primitives (ECDH P-384 per-member key wrapping, ECDSA P-384 signing,
+                  HKDF-SHA384, AES-256-GCM 128-bit tag), mandatory disappearing burn timers with
+                  Firestore TTL, MediaRecorder voice notes, WebRTC encrypted calls, and portable
+                  PBKDF2-protected .bstx archives.
+                </p>
+              </div>
+
               <div className="rounded-lg border border-app-border bg-app-bg p-3.5 font-mono text-xs text-app-ink">
-                Cipher Suite: ECDH-P384 · ECDSA-P384 · HKDF-SHA384 · AES-256-GCM (128-bit tag)
+                Cipher Suite: ECDH-P384 (Wrapped) · ECDSA-P384 · HKDF-SHA384 · AES-256-GCM
+              </div>
+
+              {/* Production & Play Store Readiness Summary */}
+              <div className="rounded-lg border border-app-border bg-app-bg p-4 space-y-2">
+                <div className="text-xs font-semibold text-app-ink">
+                  Production &amp; Play Store Compliance Status
+                </div>
+                <ul className="space-y-1.5 text-xs text-app-muted">
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+                    <span>Zero-knowledge per-member ECDH P-384 wrapped room keys active</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+                    <span>Firestore TTL (expireAt) written on all packets &amp; WebRTC signals</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+                    <span>In-app &amp; public Account/Data Deletion + Privacy Policy ready</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+                    <span>WebRTC ICE Transport: {iceBundle.summary}</span>
+                  </li>
+                </ul>
+              </div>
+
+              {/* Public Legal Links */}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <a
+                  href={privacyPolicyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-xs font-medium text-app-ink hover:border-app-accent-border"
+                >
+                  <FileText className="h-3.5 w-3.5 text-app-accent" />
+                  Privacy Policy
+                  <ExternalLink className="h-3 w-3 text-app-muted" />
+                </a>
+                <a
+                  href={deletionPolicyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-xs font-medium text-app-ink hover:border-app-accent-border"
+                >
+                  <UserX className="h-3.5 w-3.5 text-app-accent" />
+                  Data Deletion Guide
+                  <ExternalLink className="h-3 w-3 text-app-muted" />
+                </a>
+                <a
+                  href={termsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-xs font-medium text-app-ink hover:border-app-accent-border"
+                >
+                  <FileText className="h-3.5 w-3.5 text-app-accent" />
+                  Terms of Service
+                  <ExternalLink className="h-3 w-3 text-app-muted" />
+                </a>
               </div>
             </div>
           )}

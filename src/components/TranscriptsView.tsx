@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
+  Cloud,
   Copy,
   FileText,
   Flame,
@@ -12,10 +14,12 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  Reply,
   Search,
   Send,
   ShieldCheck,
   Square,
+  Trash2,
   UserPlus,
   Users,
   Video,
@@ -32,6 +36,7 @@ import type {
   Contact,
   ConversationThread,
 } from '../types';
+import CryptoAuditDrawer from './CryptoAuditDrawer';
 import EncryptedCallBar from './EncryptedCallBar';
 
 interface TranscriptsViewProps {
@@ -41,22 +46,28 @@ interface TranscriptsViewProps {
   blobMap: Map<string, Blob>;
   contacts: Contact[];
   selectedThreadId: string | null;
+  highlightedMessageId?: string | null;
   burnSeconds: number;
   nowMs: number;
   currentUserName: string;
+  isCloudSignedIn: boolean;
   onSelectThread: (threadId: string) => void;
   onBurnSecondsChange: (seconds: number) => void;
   onSendMessage: (params: {
     threadId: string;
     body: string;
     files?: File[];
+    replyToId?: string;
+    replyPreview?: string;
   }) => Promise<void>;
+  onBurnMessageNow: (message: ChatMessage) => Promise<void>;
   onRotateThreadKey: (threadId: string) => Promise<void>;
   onCreateThread: (params: {
     title: string;
     channelType: ChannelType;
     contactIds: string[];
     invite?: ChatInvite;
+    isCloudRoom?: boolean;
   }) => Promise<void>;
   onNotify: (type: 'success' | 'info' | 'warning' | 'error', title: string, detail?: string) => void;
 }
@@ -86,23 +97,31 @@ export default function TranscriptsView({
   blobMap,
   contacts,
   selectedThreadId,
+  highlightedMessageId,
   burnSeconds,
   nowMs,
   currentUserName,
+  isCloudSignedIn,
   onSelectThread,
   onBurnSecondsChange,
   onSendMessage,
+  onBurnMessageNow,
   onRotateThreadKey,
   onCreateThread,
   onNotify,
 }: TranscriptsViewProps) {
   const [search, setSearch] = useState('');
   const [channelFilter, setChannelFilter] = useState<'all' | ChannelType>('all');
+  const [mobileShowChat, setMobileShowChat] = useState(false);
+
   const [draft, setDraft] = useState('');
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [showKeyDetails, setShowKeyDetails] = useState(false);
+  const [copiedInviteThreadId, setCopiedInviteThreadId] = useState<string | null>(null);
+  const [inspectedMessage, setInspectedMessage] = useState<ChatMessage | null>(null);
   const [activeCall, setActiveCall] = useState<{ threadId: string; mode: 'voice' | 'video' } | null>(
     null
   );
@@ -118,6 +137,7 @@ export default function TranscriptsView({
   const [showNewChat, setShowNewChat] = useState(false);
   const [newChatType, setNewChatType] = useState<ChannelType>('direct');
   const [newChatTitle, setNewChatTitle] = useState('');
+  const [newChatCloud, setNewChatCloud] = useState(false);
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
   const [inviteRecipient, setInviteRecipient] = useState('');
   const [generatedInvite, setGeneratedInvite] = useState<ChatInvite | null>(null);
@@ -152,6 +172,12 @@ export default function TranscriptsView({
       .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   }, [messages, activeThread]);
 
+  const messageById = useMemo(() => {
+    const map = new Map<string, ChatMessage>();
+    for (const m of threadMessages) map.set(m.id, m);
+    return map;
+  }, [threadMessages]);
+
   const attachmentMap = useMemo(() => {
     const map = new Map<string, AttachmentFile>();
     for (const att of attachments) {
@@ -161,8 +187,16 @@ export default function TranscriptsView({
   }, [attachments]);
 
   useEffect(() => {
+    if (highlightedMessageId) {
+      setMobileShowChat(true);
+      const el = document.getElementById(`msg-${highlightedMessageId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [threadMessages.length, activeThread?.id]);
+  }, [threadMessages.length, activeThread?.id, highlightedMessageId]);
 
   useEffect(() => {
     return () => {
@@ -172,6 +206,12 @@ export default function TranscriptsView({
       }
     };
   }, []);
+
+  const handleSelectThreadItem = (id: string) => {
+    onSelectThread(id);
+    setMobileShowChat(true);
+    setReplyTarget(null);
+  };
 
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -184,9 +224,14 @@ export default function TranscriptsView({
         threadId: activeThread.id,
         body: draft.trim(),
         files: stagedFiles.length > 0 ? stagedFiles : undefined,
+        replyToId: replyTarget?.id,
+        replyPreview: replyTarget
+          ? `${replyTarget.senderName}: ${replyTarget.body.slice(0, 90)}`
+          : undefined,
       });
       setDraft('');
       setStagedFiles([]);
+      setReplyTarget(null);
     } finally {
       setSending(false);
     }
@@ -285,13 +330,16 @@ export default function TranscriptsView({
       channelType: newChatType,
       contactIds: selectedContactIds,
       invite: generatedInvite ?? undefined,
+      isCloudRoom: newChatCloud && isCloudSignedIn,
     });
 
     setShowNewChat(false);
     setNewChatTitle('');
+    setNewChatCloud(false);
     setSelectedContactIds([]);
     setInviteRecipient('');
     setGeneratedInvite(null);
+    setMobileShowChat(true);
   };
 
   const handleRotateKey = async () => {
@@ -312,8 +360,12 @@ export default function TranscriptsView({
 
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
-      {/* Threads List Column */}
-      <section className="flex w-full shrink-0 flex-col border-r border-app-border bg-app-surface md:w-80 lg:w-88">
+      {/* Threads List Column (visible on mobile when mobileShowChat is false) */}
+      <section
+        className={`${
+          mobileShowChat ? 'hidden md:flex' : 'flex'
+        } w-full shrink-0 flex-col border-r border-app-border bg-app-surface md:w-80 lg:w-88`}
+      >
         <div className="border-b border-app-border p-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-app-ink">Encrypted Chats</h2>
@@ -375,25 +427,26 @@ export default function TranscriptsView({
                 <button
                   key={thread.id}
                   type="button"
-                  onClick={() => onSelectThread(thread.id)}
+                  onClick={() => handleSelectThreadItem(thread.id)}
                   className={`flex w-full flex-col gap-1 px-4 py-3.5 text-left transition-colors ${
                     selected ? 'bg-app-accent-soft' : 'hover:bg-app-subtle'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`truncate text-sm font-semibold ${
+                      className={`inline-flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold ${
                         selected ? 'text-app-accent' : 'text-app-ink'
                       }`}
                     >
-                      {thread.title}
+                      {thread.isCloudRoom && <Cloud className="h-3.5 w-3.5 shrink-0 text-app-accent" />}
+                      <span className="truncate">{thread.title}</span>
                     </span>
                     <span className="shrink-0 font-mono text-[11px] text-app-muted tabular-nums">
                       {formatShortDateTime(thread.lastMessageAt)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-app-muted">
-                    <span>{channelTypeLabel(thread.channelType)}</span>
+                    <span>{thread.isCloudRoom ? 'Cloud Relay' : channelTypeLabel(thread.channelType)}</span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">{thread.messageCount} msgs</span>
                     {thread.encryption && (
@@ -412,46 +465,79 @@ export default function TranscriptsView({
         </div>
       </section>
 
-      {/* Active Conversation Viewport */}
-      <section className="hidden min-w-0 flex-1 flex-col bg-app-bg md:flex">
+      {/* Active Conversation Viewport (responsive on mobile!) */}
+      <section
+        className={`${
+          mobileShowChat ? 'flex' : 'hidden md:flex'
+        } min-w-0 flex-1 flex-col bg-app-bg`}
+      >
         {activeThread ? (
           <>
             {/* Thread Header */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-app-border bg-app-surface px-5 py-3.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  {activeThread.channelType === 'channel' ? (
-                    <Hash className="h-4 w-4 shrink-0 text-app-accent" />
-                  ) : activeThread.channelType === 'group' ? (
-                    <Users className="h-4 w-4 shrink-0 text-app-accent" />
-                  ) : (
-                    <Lock className="h-4 w-4 shrink-0 text-app-accent" />
-                  )}
-                  <h3 className="truncate text-base font-semibold text-app-ink">
-                    {activeThread.title}
-                  </h3>
-                </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-app-muted">
-                  <span>{activeThread.participants.join(', ')}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {activeThread.encryption?.protocol ?? 'CNSA-ECDH-P384-AES-256-GCM'}
-                  </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-app-border bg-app-surface px-4 py-3 sm:px-5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileShowChat(false)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-app-border bg-app-bg text-app-ink md:hidden"
+                  aria-label="Back to chat list"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    {activeThread.isCloudRoom ? (
+                      <Cloud className="h-4 w-4 shrink-0 text-app-accent" />
+                    ) : activeThread.channelType === 'channel' ? (
+                      <Hash className="h-4 w-4 shrink-0 text-app-accent" />
+                    ) : activeThread.channelType === 'group' ? (
+                      <Users className="h-4 w-4 shrink-0 text-app-accent" />
+                    ) : (
+                      <Lock className="h-4 w-4 shrink-0 text-app-accent" />
+                    )}
+                    <h3 className="truncate text-sm font-semibold text-app-ink sm:text-base">
+                      {activeThread.title}
+                    </h3>
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-app-muted">
+                    <span className="truncate">{activeThread.participants.join(', ')}</span>
+                    {activeThread.inviteCode && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(activeThread.inviteCode!);
+                            setCopiedInviteThreadId(activeThread.id);
+                            window.setTimeout(() => setCopiedInviteThreadId(null), 1600);
+                          }}
+                          className="inline-flex items-center gap-1 font-mono text-[11px] text-app-accent hover:underline"
+                        >
+                          {copiedInviteThreadId === activeThread.id ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          Invite {activeThread.inviteCode}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => setShowKeyDetails((v) => !v)}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:px-3 ${
                     showKeyDetails
                       ? 'border-app-accent-border bg-app-accent-soft text-app-accent'
                       : 'border-app-border bg-app-bg text-app-ink hover:border-app-accent-border'
                   }`}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  Safety Number
+                  <span className="hidden sm:inline">Safety Number</span>
                 </button>
                 <button
                   type="button"
@@ -462,10 +548,10 @@ export default function TranscriptsView({
                         : { threadId: activeThread.id, mode: 'voice' }
                     )
                   }
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-2.5 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0 sm:px-3"
                 >
                   <Phone className="h-3.5 w-3.5" />
-                  Voice Call
+                  <span className="hidden sm:inline">Voice</span>
                 </button>
                 <button
                   type="button"
@@ -476,10 +562,10 @@ export default function TranscriptsView({
                         : { threadId: activeThread.id, mode: 'video' }
                     )
                   }
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-2.5 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0 sm:px-3"
                 >
                   <Video className="h-3.5 w-3.5" />
-                  Video
+                  <span className="hidden sm:inline">Video</span>
                 </button>
               </div>
             </div>
@@ -487,7 +573,10 @@ export default function TranscriptsView({
             {/* Active Encrypted Call Bar */}
             {activeCall && activeCall.threadId === activeThread.id && (
               <EncryptedCallBar
+                threadId={activeThread.id}
                 threadTitle={activeThread.title}
+                isCloudRoom={activeThread.isCloudRoom}
+                callerName={currentUserName}
                 mode={activeCall.mode}
                 safetyNumber={activeThread.encryption?.safetyNumber ?? '7F4A · 92C1 · 88E0'}
                 onEndCall={() => setActiveCall(null)}
@@ -523,16 +612,19 @@ export default function TranscriptsView({
             )}
 
             {/* Messages Feed */}
-            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
               {threadMessages.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center text-center">
                   <Lock className="h-7 w-7 text-app-muted" />
                   <p className="mt-3 text-sm font-medium text-app-ink">
-                    CNSA P-384 session ready
+                    {activeThread.isCloudRoom
+                      ? 'Cloud Encrypted Relay Room Ready'
+                      : 'CNSA P-384 session ready'}
                   </p>
                   <p className="mt-1 max-w-md text-xs text-app-muted">
-                    Messages sent here are encrypted with AES-256-GCM, signed with ECDSA P-384, and
-                    automatically scrubbed when their burn timer expires.
+                    {activeThread.isCloudRoom
+                      ? 'Share this room’s invite code from the header. Only AES-256-GCM ciphertext packets are relayed through Firestore.'
+                      : 'Messages sent here are encrypted with AES-256-GCM, signed with ECDSA P-384, and scrubbed when their burn timer expires.'}
                   </p>
                 </div>
               ) : (
@@ -541,6 +633,11 @@ export default function TranscriptsView({
                   const remainingSec = msg.expiresAt
                     ? Math.max(0, Math.ceil((msg.expiresAt - nowMs) / 1000))
                     : null;
+                  const referenced = msg.replyToId ? messageById.get(msg.replyToId) : undefined;
+                  const replyText =
+                    msg.replyPreview ||
+                    (referenced ? `${referenced.senderName}: ${referenced.body.slice(0, 90)}` : null);
+                  const isHighlighted = highlightedMessageId === msg.id;
 
                   if (msg.isSystem) {
                     return (
@@ -559,9 +656,10 @@ export default function TranscriptsView({
                   return (
                     <div
                       key={msg.id}
-                      className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'}`}
+                      id={`msg-${msg.id}`}
+                      className={`group flex flex-col ${isSelf ? 'items-end' : 'items-start'}`}
                     >
-                      <div className="mb-1 flex items-center gap-2 text-xs text-app-muted">
+                      <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-app-muted">
                         <span className="font-medium text-app-ink">{msg.senderName}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono text-[11px] tabular-nums">
@@ -579,12 +677,21 @@ export default function TranscriptsView({
                       </div>
 
                       <div
-                        className={`max-w-2xl rounded-xl border px-4 py-3 ${
-                          isSelf
-                            ? 'border-app-accent-border bg-app-accent-soft text-app-ink'
-                            : 'border-app-border bg-app-surface text-app-ink'
+                        className={`max-w-2xl rounded-xl border px-4 py-3 transition-colors ${
+                          isHighlighted
+                            ? 'border-app-accent ring-1 ring-[var(--theme-accent)]'
+                            : isSelf
+                              ? 'border-app-accent-border bg-app-accent-soft text-app-ink'
+                              : 'border-app-border bg-app-surface text-app-ink'
                         }`}
                       >
+                        {replyText && (
+                          <div className="mb-2 rounded-md border border-app-border bg-app-bg/70 px-2.5 py-1.5 text-xs text-app-muted">
+                            <span className="font-medium text-app-accent">Replying to: </span>
+                            <span className="truncate">{replyText}</span>
+                          </div>
+                        )}
+
                         {msg.body && (
                           <p
                             className="leading-relaxed whitespace-pre-wrap break-words"
@@ -629,19 +736,68 @@ export default function TranscriptsView({
                           </div>
                         )}
 
-                        {msg.e2ee && (
-                          <div className="mt-2 flex items-center gap-2 font-mono text-[10px] text-app-muted tabular-nums">
-                            <span>{msg.e2ee.cipher}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>IV {msg.e2ee.ivHex.slice(0, 8)}</span>
-                            {msg.e2ee.signedP384 && (
+                        {/* Crypto footer + Message Actions */}
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 border-t border-app-border/60 pt-2">
+                          <div className="flex items-center gap-2 font-mono text-[10px] text-app-muted tabular-nums">
+                            {msg.e2ee ? (
                               <>
+                                <span>{msg.e2ee.cipher}</span>
                                 <span aria-hidden="true">·</span>
-                                <span>ECDSA P-384 verified</span>
+                                <span>IV {msg.e2ee.ivHex.slice(0, 8)}</span>
+                                {msg.e2ee.signedP384 && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span>P-384</span>
+                                  </>
+                                )}
                               </>
+                            ) : (
+                              <span>Imported</span>
                             )}
                           </div>
-                        )}
+
+                          <div className="flex items-center gap-2 text-[11px] text-app-muted">
+                            <button
+                              type="button"
+                              onClick={() => setReplyTarget(msg)}
+                              className="inline-flex items-center gap-1 hover:text-app-ink"
+                              title="Reply to message"
+                            >
+                              <Reply className="h-3 w-3" />
+                              Reply
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(msg.body);
+                                onNotify('info', 'Message copied');
+                              }}
+                              className="inline-flex items-center gap-1 hover:text-app-ink"
+                              title="Copy text"
+                            >
+                              <Copy className="h-3 w-3" />
+                              Copy
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setInspectedMessage(msg)}
+                              className="inline-flex items-center gap-1 hover:text-app-accent"
+                              title="Inspect ciphertext & P-384 signature"
+                            >
+                              <ShieldCheck className="h-3 w-3" />
+                              Audit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void onBurnMessageNow(msg)}
+                              className="inline-flex items-center gap-1 hover:text-red-400"
+                              title="Burn message now"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Burn
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   );
@@ -653,12 +809,31 @@ export default function TranscriptsView({
             {/* Composer & Burn Timer Bar */}
             <form
               onSubmit={(e) => void handleSend(e)}
-              className="border-t border-app-border bg-app-surface px-5 py-3.5"
+              className="border-t border-app-border bg-app-surface px-4 py-3 sm:px-5"
             >
+              {replyTarget && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-app-accent-border bg-app-accent-soft px-3 py-1.5 text-xs">
+                  <div className="min-w-0 truncate text-app-ink">
+                    <span className="font-semibold text-app-accent">
+                      Replying to {replyTarget.senderName}:{' '}
+                    </span>
+                    <span className="text-app-muted">{replyTarget.body}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyTarget(null)}
+                    className="shrink-0 text-app-muted hover:text-app-ink"
+                    aria-label="Cancel reply"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 text-app-muted">
+                <div className="flex flex-wrap items-center gap-2 text-app-muted">
                   <Flame className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Disappearing burn timer:</span>
+                  <span>Burn timer:</span>
                   <div className="flex items-center gap-1 rounded-lg bg-app-bg p-0.5">
                     {BURN_TIMER_PRESETS.map((preset) => (
                       <button
@@ -755,7 +930,7 @@ export default function TranscriptsView({
                       void handleSend();
                     }
                   }}
-                  placeholder={`Message ${activeThread.title} (AES-256-GCM + ECDSA P-384)...`}
+                  placeholder={`Message ${activeThread.title}...`}
                   className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
                 />
                 <button
@@ -774,11 +949,20 @@ export default function TranscriptsView({
             <Lock className="h-8 w-8 text-app-muted" />
             <h3 className="mt-3 text-base font-semibold text-app-ink">Select or start a chat</h3>
             <p className="mt-1 text-sm text-app-muted">
-              All conversations remain strictly in memory with CNSA-aligned P-384 encryption.
+              All conversations remain encrypted with CNSA-aligned P-384 + AES-256-GCM.
             </p>
           </div>
         )}
       </section>
+
+      {/* Real-Time Cryptographic Audit Drawer */}
+      {inspectedMessage && (
+        <CryptoAuditDrawer
+          message={inspectedMessage}
+          safetyNumber={activeThread?.encryption?.safetyNumber}
+          onClose={() => setInspectedMessage(null)}
+        />
+      )}
 
       {/* New Encrypted Chat Modal */}
       {showNewChat && (
@@ -788,7 +972,7 @@ export default function TranscriptsView({
           aria-modal="true"
           aria-labelledby="new-chat-title"
         >
-          <div className="w-full max-w-lg rounded-xl border border-app-border bg-app-surface shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-app-border bg-app-surface shadow-2xl">
             <div className="flex items-center justify-between border-b border-app-border px-6 py-4">
               <div className="flex items-center gap-2">
                 <UserPlus className="h-4 w-4 text-app-accent" />
@@ -823,6 +1007,33 @@ export default function TranscriptsView({
                 ))}
               </div>
 
+              <label
+                className={`flex cursor-pointer items-center justify-between rounded-lg border px-3.5 py-2.5 text-xs ${
+                  isCloudSignedIn
+                    ? 'border-app-accent-border bg-app-accent-soft'
+                    : 'border-app-border bg-app-bg opacity-60'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center gap-1.5 font-semibold text-app-ink">
+                    <Cloud className="h-3.5 w-3.5 text-app-accent" />
+                    <span>Multi-Device Cloud Encrypted Relay</span>
+                  </div>
+                  <div className="mt-0.5 text-app-muted">
+                    {isCloudSignedIn
+                      ? 'Syncs AES-256-GCM ciphertext packets live via Firestore with a shareable BSTX invite code.'
+                      : 'Sign in with Google first to enable multi-device cloud rooms.'}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={!isCloudSignedIn}
+                  checked={newChatCloud && isCloudSignedIn}
+                  onChange={(e) => setNewChatCloud(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--theme-accent)]"
+                />
+              </label>
+
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-app-muted">
                   Conversation Title
@@ -836,82 +1047,92 @@ export default function TranscriptsView({
                 />
               </div>
 
-              <div>
-                <span className="mb-1.5 block text-xs font-medium text-app-muted">
-                  Verified Contacts (ECDH P-384)
-                </span>
-                <div className="max-h-40 divide-y divide-app-border overflow-y-auto rounded-lg border border-app-border bg-app-bg">
-                  {contacts.map((contact) => {
-                    const checked = selectedContactIds.includes(contact.id);
-                    return (
-                      <label
-                        key={contact.id}
-                        className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-xs hover:bg-app-subtle"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-medium text-app-ink">
-                            {contact.name}{' '}
-                            <span className="font-normal text-app-muted">{contact.handle}</span>
-                          </div>
-                          <div className="truncate font-mono text-[11px] text-app-muted">
-                            {contact.publicKeyFingerprint}
-                          </div>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setSelectedContactIds((prev) =>
-                              checked ? prev.filter((id) => id !== contact.id) : [...prev, contact.id]
-                            )
-                          }
-                          className="h-4 w-4 accent-[var(--theme-accent)]"
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-lg border border-app-border bg-app-bg p-3.5">
-                <div className="text-xs font-medium text-app-ink">
-                  Optional One-Time Invite Token
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={inviteRecipient}
-                    onChange={(e) => setInviteRecipient(e.target.value)}
-                    placeholder="Recipient label (optional)"
-                    className="flex-1 rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleGenerateInvite}
-                    className="rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs font-medium text-app-ink hover:border-app-accent-border whitespace-nowrap shrink-0"
-                  >
-                    Create Invite
-                  </button>
-                </div>
-                {generatedInvite && (
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-app-accent-border bg-app-accent-soft px-3 py-2">
-                    <span className="truncate font-mono text-xs text-app-accent">
-                      {generatedInvite.code}
+              {!newChatCloud && (
+                <>
+                  <div>
+                    <span className="mb-1.5 block text-xs font-medium text-app-muted">
+                      Verified Contacts (ECDH P-384)
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(generatedInvite.code);
-                        setCopiedCode(true);
-                      }}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-app-ink"
-                    >
-                      {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copiedCode ? 'Copied' : 'Copy'}
-                    </button>
+                    <div className="max-h-36 divide-y divide-app-border overflow-y-auto rounded-lg border border-app-border bg-app-bg">
+                      {contacts.map((contact) => {
+                        const checked = selectedContactIds.includes(contact.id);
+                        return (
+                          <label
+                            key={contact.id}
+                            className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-xs hover:bg-app-subtle"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-medium text-app-ink">
+                                {contact.name}{' '}
+                                <span className="font-normal text-app-muted">{contact.handle}</span>
+                              </div>
+                              <div className="truncate font-mono text-[11px] text-app-muted">
+                                {contact.publicKeyFingerprint}
+                              </div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedContactIds((prev) =>
+                                  checked
+                                    ? prev.filter((id) => id !== contact.id)
+                                    : [...prev, contact.id]
+                                )
+                              }
+                              className="h-4 w-4 accent-[var(--theme-accent)]"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
-              </div>
+
+                  <div className="space-y-2 rounded-lg border border-app-border bg-app-bg p-3.5">
+                    <div className="text-xs font-medium text-app-ink">
+                      Optional Local One-Time Invite Token
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={inviteRecipient}
+                        onChange={(e) => setInviteRecipient(e.target.value)}
+                        placeholder="Recipient label (optional)"
+                        className="flex-1 rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleGenerateInvite}
+                        className="rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs font-medium text-app-ink hover:border-app-accent-border whitespace-nowrap shrink-0"
+                      >
+                        Create Invite
+                      </button>
+                    </div>
+                    {generatedInvite && (
+                      <div className="flex items-center justify-between gap-2 rounded-md border border-app-accent-border bg-app-accent-soft px-3 py-2">
+                        <span className="truncate font-mono text-xs text-app-accent">
+                          {generatedInvite.code}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(generatedInvite.code);
+                            setCopiedCode(true);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-app-ink"
+                        >
+                          {copiedCode ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          {copiedCode ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
 
               <div className="flex justify-end gap-2 pt-1">
                 <button
@@ -925,7 +1146,9 @@ export default function TranscriptsView({
                   type="submit"
                   className="rounded-lg bg-app-btn px-4 py-2 text-xs font-semibold text-app-btn-fg"
                 >
-                  Establish P-384 Session
+                  {newChatCloud && isCloudSignedIn
+                    ? 'Create Cloud Relay Room'
+                    : 'Establish P-384 Session'}
                 </button>
               </div>
             </form>

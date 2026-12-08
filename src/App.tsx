@@ -1,25 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Archive,
   FolderOpen,
   Lock,
+  Menu,
   MessageSquare,
   Palette,
+  Search,
   Shield,
   Trash2,
   Upload,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import BackupView from './components/BackupView';
+import ContactsView from './components/ContactsView';
 import FilesView from './components/FilesView';
+import GlobalSearchModal from './components/GlobalSearchModal';
 import HelpAboutModal from './components/HelpAboutModal';
 import ImportView from './components/ImportView';
+import LockScreen from './components/LockScreen';
+import OfflineIndicator from './components/OfflineIndicator';
 import OnboardingFlow from './components/OnboardingFlow';
+import PWAInstallButton from './components/PWAInstallButton';
 import ThemesView from './components/ThemesView';
 import TranscriptsView from './components/TranscriptsView';
 import {
   applyFontPreference,
+  clearLocalAccount,
   generateLocalVirtualMac,
   generateMaskedNetwork,
   loadFontPreference,
@@ -30,13 +40,32 @@ import {
 } from './lib/autonomousShield';
 import type { DecryptedBackupData } from './lib/backupCrypto';
 import {
+  initDriveAuth,
+  signInWithGoogleWorkspace,
+  signOutGoogleWorkspace,
+} from './lib/driveBackupAuth';
+import {
   createInitialContacts,
+  deriveCloudRoomSession,
   encryptAndVerifyChatMessage,
   establishThreadEncryptionSession,
   generateIdentityFingerprint,
+  generateRelayIdentityBundle,
+  type RelayIdentityBundle,
   type ThreadCryptoSession,
 } from './lib/e2ee';
 import { classifyAttachment, guessMimeType, type ParsedImportResult } from './lib/importParser';
+import {
+  createCloudRelayRoom,
+  deleteCloudAccountAndData,
+  deleteCloudPacket,
+  joinCloudRoomByInviteCode,
+  publishPublicKeyProfile,
+  rotateCloudRoomKey,
+  sendCloudEncryptedPacket,
+  subscribeRoomPackets,
+  subscribeUserCloudRooms,
+} from './lib/relaySync';
 import {
   DEFAULT_THEME_PRESET,
   THEME_PRESETS,
@@ -56,19 +85,40 @@ import type {
 
 const NAV_ITEMS: Array<{ id: ActiveView; label: string; icon: typeof MessageSquare }> = [
   { id: 'transcripts', label: 'Chats', icon: MessageSquare },
+  { id: 'contacts', label: 'Contacts', icon: Users },
   { id: 'files', label: 'Files', icon: FolderOpen },
   { id: 'import', label: 'Import', icon: Upload },
   { id: 'backup', label: 'Backups', icon: Archive },
   { id: 'themes', label: 'Appearance', icon: Palette },
 ];
 
+const VALID_VIEWS = new Set<ActiveView>([
+  'transcripts',
+  'contacts',
+  'files',
+  'import',
+  'backup',
+  'themes',
+]);
+
+function getInitialViewFromUrl(): ActiveView {
+  try {
+    const param = new URLSearchParams(window.location.search).get('view') as ActiveView | null;
+    if (param && VALID_VIEWS.has(param)) return param;
+  } catch {
+    // Ignore malformed URLs
+  }
+  return 'transcripts';
+}
+
 export default function App() {
-  const [activeView, setActiveView] = useState<ActiveView>('transcripts');
+  const [activeView, setActiveView] = useState<ActiveView>(() => getInitialViewFromUrl());
   const [threads, setThreads] = useState<ConversationThread[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [burnSeconds, setBurnSeconds] = useState<number>(900);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -77,10 +127,18 @@ export default function App() {
   const [fontPref, setFontPref] = useState<FontPreference>(() => loadFontPreference());
 
   const [account, setAccount] = useState<LocalAccountRecord | null>(() => loadLocalAccount());
+  const [isLocked, setIsLocked] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [privacyBlurEnabled, setPrivacyBlurEnabled] = useState(true);
   const [isBlurred, setIsBlurred] = useState(false);
+
+  // Firebase Auth & In-Memory Google Drive Access Token
+  const [googleUser, setGoogleUser] = useState<User | null>(null);
+  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(null);
+  const [relayIdentityReady, setRelayIdentityReady] = useState(false);
 
   const [shield, setShield] = useState<AutonomousShieldState>(() => {
     const net = generateMaskedNetwork();
@@ -94,10 +152,12 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastNotification[]>([]);
   const [blobVersion, setBlobVersion] = useState(0);
 
-  // Volatile in-memory maps for binary blobs and CryptoKey sessions
+  // Volatile in-memory maps for binary blobs, CryptoKey sessions, and relay P-384 identity
   const blobMapRef = useRef<Map<string, Blob>>(new Map());
   const sessionMapRef = useRef<Map<string, ThreadCryptoSession>>(new Map());
   const selfFingerprintRef = useRef<string>('');
+  const relayIdentityRef = useRef<RelayIdentityBundle | null>(null);
+  const publishedUidRef = useRef<string | null>(null);
 
   const notify = useCallback(
     (type: ToastNotification['type'], title: string, detail?: string) => {
@@ -110,17 +170,48 @@ export default function App() {
     []
   );
 
-  // Bootstrap starter in-memory P-384 contacts and encrypted threads
+  // Subscribe to Firebase Auth & in-memory Drive OAuth state
+  useEffect(() => {
+    const unsubscribe = initDriveAuth((user, token) => {
+      setGoogleUser(user);
+      setDriveAccessToken(token);
+      if (!user) {
+        publishedUidRef.current = null;
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Global keyboard shortcuts (Cmd/Ctrl+K for global search, Escape to close modals)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isLocked) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowGlobalSearch((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setShowGlobalSearch(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLocked]);
+
+  // Bootstrap starter in-memory P-384 identity bundle, contacts, and encrypted threads
   useEffect(() => {
     let cancelled = false;
 
     const bootstrap = async () => {
-      const [selfFp, initialContacts] = await Promise.all([
-        generateIdentityFingerprint(),
+      const [identityBundle, initialContacts] = await Promise.all([
+        generateRelayIdentityBundle(),
         createInitialContacts(),
       ]);
       if (cancelled) return;
-      selfFingerprintRef.current = selfFp;
+
+      relayIdentityRef.current = identityBundle;
+      selfFingerprintRef.current = identityBundle.fingerprint;
+      setRelayIdentityReady(true);
       setContacts(initialContacts);
 
       const maya = initialContacts[0];
@@ -130,13 +221,13 @@ export default function App() {
       const [session1, session2] = await Promise.all([
         establishThreadEncryptionSession({
           threadId: 'thr_maya_direct',
-          memberFingerprints: [selfFp, maya.publicKeyFingerprint],
+          memberFingerprints: [identityBundle.fingerprint, maya.publicKeyFingerprint],
           keyEpoch: 1,
         }),
         establishThreadEncryptionSession({
           threadId: 'thr_secops_group',
           memberFingerprints: [
-            selfFp,
+            identityBundle.fingerprint,
             maya.publicKeyFingerprint,
             devon.publicKeyFingerprint,
             priya.publicKeyFingerprint,
@@ -161,7 +252,7 @@ export default function App() {
           session: session1,
           threadId: 'thr_maya_direct',
           plaintext:
-            'Reminder: this workspace stays strictly in RAM. Use Backups to seal a .bstx vault if you want an offline copy.',
+            'Reminder: local chats stay strictly in RAM. Use Backups to seal a .bstx vault or sign in with Google for cloud relay rooms.',
         }),
         encryptAndVerifyChatMessage({
           session: session2,
@@ -242,6 +333,148 @@ export default function App() {
     };
   }, []);
 
+  const currentUserName = account?.displayName || googleUser?.displayName || 'You';
+  const currentUserHandle = useMemo(() => {
+    const base = (account?.displayName || googleUser?.displayName || 'you')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.')
+      .replace(/^\.+|\.+$/g, '');
+    return `@${base || 'you'}`;
+  }, [account?.displayName, googleUser?.displayName]);
+
+  // Publish public key profile and subscribe to joined Firestore encrypted cloud rooms
+  useEffect(() => {
+    if (!googleUser || !relayIdentityReady || !relayIdentityRef.current) return;
+    const identity = relayIdentityRef.current;
+
+    if (publishedUidRef.current !== googleUser.uid) {
+      publishedUidRef.current = googleUser.uid;
+      void publishPublicKeyProfile({
+        uid: googleUser.uid,
+        displayName: currentUserName,
+        handle: currentUserHandle,
+        publicKeySpkiBase64: identity.publicKeySpkiBase64,
+        signingKeySpkiBase64: identity.signingKeySpkiBase64,
+        fingerprint: identity.fingerprint,
+      }).catch((err) => {
+        console.warn('Could not publish relay public key profile:', err);
+      });
+    }
+
+    const unsubscribe = subscribeUserCloudRooms({
+      uid: googleUser.uid,
+      identity,
+      onRoomsLoaded: (rooms) => {
+        for (const item of rooms) {
+          sessionMapRef.current.set(item.thread.id, item.session);
+        }
+        setThreads((prev) => {
+          const localOnly = prev.filter((t) => !t.isCloudRoom);
+          const existingMap = new Map(prev.map((t) => [t.id, t]));
+          const cloudMerged = rooms.map(({ thread }) => {
+            const existing = existingMap.get(thread.id);
+            return existing
+              ? {
+                  ...thread,
+                  messageCount: Math.max(thread.messageCount, existing.messageCount),
+                  lastMessageAt:
+                    existing.lastMessageAt > thread.lastMessageAt
+                      ? existing.lastMessageAt
+                      : thread.lastMessageAt,
+                }
+              : thread;
+          });
+          return [...cloudMerged, ...localOnly];
+        });
+      },
+    });
+
+    return () => unsubscribe();
+  }, [googleUser, relayIdentityReady, currentUserName, currentUserHandle]);
+
+  const selectedThread = useMemo(
+    () => threads.find((t) => t.id === selectedThreadId) ?? null,
+    [threads, selectedThreadId]
+  );
+
+  // Subscribe to real-time encrypted packets when viewing an active cloud relay room
+  useEffect(() => {
+    if (!googleUser || !selectedThread?.isCloudRoom) return;
+    const roomId = selectedThread.id;
+    const roomSeed = selectedThread.roomSeedBase64;
+    const keyEpoch = selectedThread.encryption?.keyEpoch ?? 1;
+
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+
+    const attach = async () => {
+      let session = sessionMapRef.current.get(roomId);
+      if (
+        (!session || session.info.keyEpoch !== keyEpoch) &&
+        roomSeed &&
+        relayIdentityRef.current
+      ) {
+        session = await deriveCloudRoomSession({
+          roomId,
+          roomSeedBase64: roomSeed,
+          keyEpoch,
+          signingKeyPair: relayIdentityRef.current.signingKeyPair,
+          createdAt: selectedThread.encryption?.createdAt,
+        });
+        sessionMapRef.current.set(roomId, session);
+      }
+      if (cancelled || !session) return;
+
+      unsubscribe = subscribeRoomPackets({
+        roomId,
+        session,
+        onMessages: (cloudMsgs) => {
+          const byId = new Map(cloudMsgs.map((m) => [m.id, m]));
+          const hydrated = cloudMsgs.map((m) => {
+            if (!m.replyToId) return m;
+            const target = byId.get(m.replyToId);
+            return target
+              ? { ...m, replyPreview: `${target.senderName}: ${target.body.slice(0, 72)}` }
+              : m;
+          });
+
+          setMessages((prev) => {
+            const otherOrSystem = prev.filter(
+              (m) => m.threadId !== roomId || (m.isSystem && !m.isCloudSynced)
+            );
+            return [...otherOrSystem, ...hydrated];
+          });
+
+          const lastTs = hydrated[hydrated.length - 1]?.timestamp;
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === roomId
+                ? {
+                    ...t,
+                    messageCount: hydrated.length,
+                    lastMessageAt: lastTs ?? t.lastMessageAt,
+                  }
+                : t
+            )
+          );
+        },
+      });
+    };
+
+    void attach();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [
+    googleUser,
+    selectedThread?.id,
+    selectedThread?.isCloudRoom,
+    selectedThread?.roomSeedBase64,
+    selectedThread?.encryption?.keyEpoch,
+    selectedThread?.encryption?.createdAt,
+  ]);
+
   // Burn timer countdown & automatic memory purge every second
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -292,10 +525,49 @@ export default function App() {
     };
   }, [privacyBlurEnabled]);
 
+  const handleSignInGoogle = useCallback(async () => {
+    try {
+      const { user, accessToken } = await signInWithGoogleWorkspace();
+      setGoogleUser(user);
+      setDriveAccessToken(accessToken);
+      notify(
+        'success',
+        'Google Workspace connected',
+        `Signed in as ${user.email ?? user.displayName ?? 'Google Account'}. Encrypted Drive & Cloud Relay enabled.`
+      );
+    } catch (err) {
+      notify(
+        'error',
+        'Google sign-in cancelled',
+        err instanceof Error ? err.message : 'Unable to complete sign-in.'
+      );
+    }
+  }, [notify]);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    await signOutGoogleWorkspace();
+    setGoogleUser(null);
+    setDriveAccessToken(null);
+    publishedUidRef.current = null;
+    notify('info', 'Signed out of Google', 'Drive OAuth token purged from RAM.');
+  }, [notify]);
+
   const ensureThreadSession = useCallback(
     async (thread: ConversationThread): Promise<ThreadCryptoSession> => {
       const existing = sessionMapRef.current.get(thread.id);
       if (existing) return existing;
+
+      if (thread.isCloudRoom && thread.roomSeedBase64 && relayIdentityRef.current) {
+        const cloudSession = await deriveCloudRoomSession({
+          roomId: thread.id,
+          roomSeedBase64: thread.roomSeedBase64,
+          keyEpoch: thread.encryption?.keyEpoch ?? 1,
+          signingKeyPair: relayIdentityRef.current.signingKeyPair,
+          createdAt: thread.encryption?.createdAt,
+        });
+        sessionMapRef.current.set(thread.id, cloudSession);
+        return cloudSession;
+      }
 
       const memberFps = [
         selfFingerprintRef.current || (await generateIdentityFingerprint()),
@@ -318,10 +590,14 @@ export default function App() {
     [contacts]
   );
 
-  const currentUserName = account?.displayName || 'You';
-
   const handleSendMessage = useCallback(
-    async (params: { threadId: string; body: string; files?: File[] }) => {
+    async (params: {
+      threadId: string;
+      body: string;
+      files?: File[];
+      replyToId?: string;
+      replyPreview?: string;
+    }) => {
       const thread = threads.find((t) => t.id === params.threadId);
       if (!thread) return;
 
@@ -354,6 +630,27 @@ export default function App() {
 
       const plaintext =
         params.body || (newAtts.length > 0 ? `Shared ${newAtts.length} encrypted file(s)` : '');
+
+      if (thread.isCloudRoom && googleUser) {
+        await sendCloudEncryptedPacket({
+          roomId: thread.id,
+          session,
+          senderName: currentUserName,
+          senderHandle: currentUserHandle,
+          plaintext,
+          burnSeconds,
+          replyToId: params.replyToId,
+        });
+        if (newAtts.length > 0) {
+          notify(
+            'info',
+            'Encrypted text relayed; files kept local',
+            'Binary file attachments remain strictly in local RAM and are included in .bstx backups.'
+          );
+        }
+        return;
+      }
+
       const encrypted = await encryptAndVerifyChatMessage({
         session,
         threadId: thread.id,
@@ -364,11 +661,13 @@ export default function App() {
         id: `msg_${crypto.randomUUID().slice(0, 10)}`,
         threadId: thread.id,
         senderName: currentUserName,
-        senderHandle: '@you',
+        senderHandle: currentUserHandle,
         timestamp: nowIso,
         body: encrypted.verifiedPlaintext,
         attachmentIds: attIds,
         expiresAt: Date.now() + burnSeconds * 1000,
+        replyToId: params.replyToId,
+        replyPreview: params.replyPreview,
         e2ee: encrypted.e2ee,
       };
 
@@ -381,14 +680,84 @@ export default function App() {
         )
       );
     },
-    [threads, ensureThreadSession, currentUserName, burnSeconds]
+    [threads, ensureThreadSession, googleUser, currentUserName, currentUserHandle, burnSeconds, notify]
+  );
+
+  const handleBurnMessageNow = useCallback(
+    async (msg: ChatMessage) => {
+      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === msg.threadId ? { ...t, messageCount: Math.max(0, t.messageCount - 1) } : t
+        )
+      );
+
+      if (msg.isCloudSynced && googleUser) {
+        try {
+          await deleteCloudPacket(msg.threadId, msg.id);
+        } catch (err) {
+          notify(
+            'warning',
+            'Removed locally',
+            err instanceof Error
+              ? err.message
+              : 'Only the packet sender or room owner can purge the cloud packet.'
+          );
+          return;
+        }
+      }
+      notify('info', 'Message burned', 'Ciphertext purged immediately.');
+    },
+    [googleUser, notify]
   );
 
   const handleRotateThreadKey = useCallback(
     async (threadId: string) => {
       const thread = threads.find((t) => t.id === threadId);
       if (!thread) return;
-      const nextEpoch = (thread.encryption?.keyEpoch ?? 1) + 1;
+      const currentEpoch = thread.encryption?.keyEpoch ?? 1;
+      const nowIso = new Date().toISOString();
+
+      if (thread.isCloudRoom && googleUser && relayIdentityRef.current) {
+        try {
+          const { nextEpoch, roomSeedBase64, session } = await rotateCloudRoomKey({
+            roomId: thread.id,
+            currentEpoch,
+            identity: relayIdentityRef.current,
+          });
+          sessionMapRef.current.set(thread.id, session);
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === thread.id
+                ? { ...t, encryption: session.info, roomSeedBase64, lastMessageAt: nowIso }
+                : t
+            )
+          );
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `sys_${crypto.randomUUID().slice(0, 8)}`,
+              threadId: thread.id,
+              senderName: 'System',
+              senderHandle: '@system',
+              timestamp: nowIso,
+              body: `Rotated Cloud Relay HKDF-SHA384 room seed to Epoch ${nextEpoch}.`,
+              attachmentIds: [],
+              isSystem: true,
+            },
+          ]);
+          notify('success', 'Cloud room keys rotated', `Upgraded to Epoch ${nextEpoch}.`);
+        } catch (err) {
+          notify(
+            'error',
+            'Rotation restricted',
+            err instanceof Error ? err.message : 'Only the room owner can rotate cloud room keys.'
+          );
+        }
+        return;
+      }
+
+      const nextEpoch = currentEpoch + 1;
       const memberFps = [
         selfFingerprintRef.current || (await generateIdentityFingerprint()),
         ...contacts
@@ -402,13 +771,10 @@ export default function App() {
         createdAt: thread.encryption?.createdAt,
       });
       sessionMapRef.current.set(thread.id, rotated);
-      const nowIso = new Date().toISOString();
 
       setThreads((prev) =>
         prev.map((t) =>
-          t.id === thread.id
-            ? { ...t, encryption: rotated.info, lastMessageAt: nowIso }
-            : t
+          t.id === thread.id ? { ...t, encryption: rotated.info, lastMessageAt: nowIso } : t
         )
       );
       setMessages((prev) => [
@@ -426,7 +792,7 @@ export default function App() {
       ]);
       notify('success', 'Session keys rotated', `Thread upgraded to P-384 Epoch ${nextEpoch}.`);
     },
-    [threads, contacts, notify]
+    [threads, contacts, googleUser, notify]
   );
 
   const handleCreateThread = useCallback(
@@ -435,7 +801,37 @@ export default function App() {
       channelType: ChannelType;
       contactIds: string[];
       invite?: ChatInvite;
+      isCloudRoom?: boolean;
     }) => {
+      if (params.isCloudRoom) {
+        if (!googleUser || !relayIdentityRef.current) {
+          notify(
+            'warning',
+            'Sign in required',
+            'Sign in with Google in Backups to create a multi-device encrypted cloud room.'
+          );
+          return;
+        }
+
+        const { thread, session, shareableInviteToken } = await createCloudRelayRoom({
+          title: params.title,
+          channelType: params.channelType,
+          displayName: currentUserName,
+          handle: currentUserHandle,
+          identity: relayIdentityRef.current,
+        });
+        sessionMapRef.current.set(thread.id, session);
+        setThreads((prev) => [thread, ...prev.filter((t) => t.id !== thread.id)]);
+        setSelectedThreadId(thread.id);
+        setActiveView('transcripts');
+        notify(
+          'success',
+          'Zero-knowledge cloud room created',
+          `Copy the full invite token (${shareableInviteToken.slice(0, 26)}…) from the chat header to invite another device.`
+        );
+        return;
+      }
+
       const id = `thr_${crypto.randomUUID().slice(0, 10)}`;
       const chosen = contacts.filter((c) => params.contactIds.includes(c.id));
       const participants = [currentUserName, ...chosen.map((c) => c.name)];
@@ -483,8 +879,134 @@ export default function App() {
       setActiveView('transcripts');
       notify('success', 'Encrypted chat created', `${params.title} is active on P-384 Epoch 1.`);
     },
-    [contacts, currentUserName, notify]
+    [contacts, currentUserName, currentUserHandle, googleUser, notify]
   );
+
+  const handleRedeemInviteCode = useCallback(
+    async (rawCode: string) => {
+      const trimmed = rawCode.trim();
+      if (!trimmed) return;
+      const upperForLocal = trimmed.toUpperCase();
+
+      // Check local pending invites first
+      const localMatch = threads.find((t) =>
+        t.pendingInvites?.some((inv) => inv.code.toUpperCase() === upperForLocal)
+      );
+      if (localMatch) {
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.id === localMatch.id
+              ? {
+                  ...t,
+                  pendingInvites: t.pendingInvites?.map((inv) =>
+                    inv.code.toUpperCase() === upperForLocal ? { ...inv, status: 'accepted' } : inv
+                  ),
+                }
+              : t
+          )
+        );
+        setSelectedThreadId(localMatch.id);
+        setActiveView('transcripts');
+        notify('success', 'Local invite accepted', `Opened ${localMatch.title}.`);
+        return;
+      }
+
+      if (!googleUser || !relayIdentityRef.current) {
+        notify(
+          'warning',
+          'Sign in to join cloud rooms',
+          'Open Backups and sign in with Google to redeem cross-device BSTX invite tokens.'
+        );
+        return;
+      }
+
+      const { thread, session } = await joinCloudRoomByInviteCode({
+        inviteCode: trimmed,
+        displayName: currentUserName,
+        handle: currentUserHandle,
+        identity: relayIdentityRef.current,
+      });
+
+      sessionMapRef.current.set(thread.id, session);
+      setThreads((prev) => [thread, ...prev.filter((t) => t.id !== thread.id)]);
+      setSelectedThreadId(thread.id);
+      setActiveView('transcripts');
+      notify('success', 'Joined zero-knowledge cloud room', `Connected to ${thread.title}.`);
+    },
+    [threads, googleUser, currentUserName, currentUserHandle, notify]
+  );
+
+  const handleAddContact = useCallback(
+    (contact: Contact) => {
+      setContacts((prev) => [contact, ...prev]);
+      notify('success', 'Contact added', `${contact.name} (${contact.handle}) saved in memory.`);
+    },
+    [notify]
+  );
+
+  const handleDeleteContact = useCallback(
+    (id: string) => {
+      setContacts((prev) => prev.filter((c) => c.id !== id));
+      notify('info', 'Contact removed');
+    },
+    [notify]
+  );
+
+  const handleToggleVerifyContact = useCallback(
+    (id: string) => {
+      setContacts((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, verified: !c.verified } : c))
+      );
+      notify('info', 'Verification state updated');
+    },
+    [notify]
+  );
+
+  const handleStartDirectChat = useCallback(
+    async (contact: Contact) => {
+      const existing = threads.find(
+        (t) =>
+          t.channelType === 'direct' &&
+          !t.isCloudRoom &&
+          t.participantContactIds?.includes(contact.id)
+      );
+      if (existing) {
+        setSelectedThreadId(existing.id);
+        setActiveView('transcripts');
+        return;
+      }
+      await handleCreateThread({
+        title: contact.name,
+        channelType: 'direct',
+        contactIds: [contact.id],
+      });
+    },
+    [threads, handleCreateThread]
+  );
+
+  const handleJumpToMessage = useCallback((threadId: string, messageId: string) => {
+    setSelectedThreadId(threadId);
+    setHighlightedMessageId(messageId);
+    setActiveView('transcripts');
+    setShowGlobalSearch(false);
+    window.setTimeout(() => {
+      setHighlightedMessageId((curr) => (curr === messageId ? null : curr));
+    }, 3500);
+  }, []);
+
+  const handleLockWorkspace = useCallback(() => {
+    setMobileMenuOpen(false);
+    if (!account) {
+      setShowOnboarding(true);
+      notify(
+        'info',
+        'Set up an identity passphrase first',
+        'Create a local identity passphrase (and optional 2FA) to enable the Lock Screen.'
+      );
+      return;
+    }
+    setIsLocked(true);
+  }, [account, notify]);
 
   const handleImportParsed = useCallback(
     (result: ParsedImportResult, sourceName: string) => {
@@ -496,8 +1018,7 @@ export default function App() {
       if (result.threads.length > 0) {
         setThreads((prev) => {
           const existingIds = new Set(prev.map((t) => t.id));
-          const merged = [...result.threads.filter((t) => !existingIds.has(t.id)), ...prev];
-          return merged;
+          return [...result.threads.filter((t) => !existingIds.has(t.id)), ...prev];
         });
         setSelectedThreadId(result.threads[0].id);
       }
@@ -603,7 +1124,37 @@ export default function App() {
     setAttachments([]);
     setSelectedThreadId(null);
     setBlobVersion((v) => v + 1);
+    setMobileMenuOpen(false);
     notify('warning', 'Memory workspace wiped', 'All in-RAM threads, keys, and blobs cleared.');
+  }, [notify]);
+
+  const handleClearLocalAccount = useCallback(() => {
+    clearLocalAccount();
+    setAccount(null);
+    setIsLocked(false);
+    notify('info', 'Local identity removed', 'Lock screen credentials deleted from this device.');
+  }, [notify]);
+
+  const handleDeleteCloudAccount = useCallback(async () => {
+    const report = await deleteCloudAccountAndData();
+    clearLocalAccount();
+    setAccount(null);
+    setIsLocked(false);
+    setGoogleUser(null);
+    setDriveAccessToken(null);
+    publishedUidRef.current = null;
+    blobMapRef.current.clear();
+    sessionMapRef.current.clear();
+    setThreads([]);
+    setMessages([]);
+    setAttachments([]);
+    setSelectedThreadId(null);
+    setBlobVersion((v) => v + 1);
+    notify(
+      'success',
+      'Cloud account & data permanently deleted',
+      `Removed profile, ${report.leftRooms} room membership(s), ${report.deletedOwnedRooms} owned room(s), and Auth account.`
+    );
   }, [notify]);
 
   const backupPayload = useMemo(
@@ -623,81 +1174,131 @@ export default function App() {
 
   const activeViewLabel = NAV_ITEMS.find((n) => n.id === activeView)?.label ?? 'Chats';
 
-  return (
-    <div className="flex h-screen w-screen overflow-hidden bg-app-bg text-app-ink">
-      {/* Left Workspace Sidebar */}
-      <aside className="flex w-60 shrink-0 flex-col justify-between border-r border-app-border bg-app-surface">
-        <div>
-          <div className="flex h-14 items-center gap-2.5 border-b border-app-border px-5">
+  const sidebarContent = (
+    <>
+      <div>
+        <div className="flex h-14 items-center justify-between border-b border-app-border px-5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Lock className="h-4 w-4 shrink-0 text-app-accent" />
             <span className="truncate font-display text-base font-bold tracking-tight text-app-ink">
               Bastonyx
             </span>
           </div>
-
-          <nav className="space-y-1 p-3" aria-label="Workspace sections">
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-              const active = activeView === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveView(id)}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-app-accent-soft text-app-accent'
-                      : 'text-app-muted hover:bg-app-subtle hover:text-app-ink'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Bottom Identity & Privacy Shield Controls */}
-        <div className="space-y-2 border-t border-app-border p-3">
           <button
             type="button"
-            onClick={() => setShowHelpModal(true)}
-            className="flex w-full items-center justify-between rounded-lg border border-app-border bg-app-bg px-3 py-2 text-left text-xs transition-colors hover:border-app-accent-border"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-app-muted hover:bg-app-subtle hover:text-app-ink md:hidden"
+            aria-label="Close navigation menu"
           >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 font-medium text-app-ink">
-                <Shield className="h-3.5 w-3.5 shrink-0 text-app-accent" />
-                <span className="truncate">Privacy Shield</span>
-              </div>
-              <div className="mt-0.5 truncate font-mono text-[11px] text-app-muted tabular-nums">
-                {shield.exitNode} · {shield.maskedIp}
-              </div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowOnboarding(true)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-app-muted transition-colors hover:bg-app-subtle hover:text-app-ink"
-          >
-            <UserCheck className="h-4 w-4 shrink-0 text-app-accent" />
-            <div className="min-w-0">
-              <div className="truncate font-medium text-app-ink">{currentUserName}</div>
-              <div className="truncate text-[11px] text-app-muted">
-                {account ? account.identifier : 'Set up identity & 2FA'}
-              </div>
-            </div>
+            <X className="h-4 w-4" />
           </button>
         </div>
+
+        <nav className="space-y-1 p-3" aria-label="Workspace sections">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = activeView === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setActiveView(id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-app-accent-soft text-app-accent'
+                    : 'text-app-muted hover:bg-app-subtle hover:text-app-ink'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Bottom Identity, PWA Install & Privacy Shield Controls */}
+      <div className="space-y-2 border-t border-app-border p-3">
+        <PWAInstallButton />
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowHelpModal(true);
+            setMobileMenuOpen(false);
+          }}
+          className="flex w-full items-center justify-between rounded-lg border border-app-border bg-app-bg px-3 py-2 text-left text-xs transition-colors hover:border-app-accent-border"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 font-medium text-app-ink">
+              <Shield className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+              <span className="truncate">Privacy Shield</span>
+            </div>
+            <div className="mt-0.5 truncate font-mono text-[11px] text-app-muted tabular-nums">
+              {shield.exitNode} · {shield.maskedIp}
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowOnboarding(true);
+            setMobileMenuOpen(false);
+          }}
+          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-app-muted transition-colors hover:bg-app-subtle hover:text-app-ink"
+        >
+          <UserCheck className="h-4 w-4 shrink-0 text-app-accent" />
+          <div className="min-w-0">
+            <div className="truncate font-medium text-app-ink">{currentUserName}</div>
+            <div className="truncate text-[11px] text-app-muted">
+              {account
+                ? `${account.identifier}${account.twoFaEnabled ? ' · 2FA' : ''}`
+                : 'Set up identity & 2FA'}
+            </div>
+          </div>
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-app-bg text-app-ink">
+      {/* Desktop Left Workspace Sidebar */}
+      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-app-border bg-app-surface md:flex">
+        {sidebarContent}
       </aside>
+
+      {/* Mobile Slide-Over Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-40 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex w-68 max-w-[82vw] flex-col justify-between border-r border-app-border bg-app-surface shadow-2xl">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Header Bar (3-zone contract) */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-8 border-b border-app-border bg-app-surface px-6">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-app-border bg-app-surface px-4 md:px-6">
           <div className="flex min-w-0 items-center gap-2 text-sm">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-app-border bg-app-bg text-app-ink hover:border-app-accent-border md:hidden"
+              aria-label="Open workspace menu"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
             <span className="font-semibold text-app-ink whitespace-nowrap shrink-0">
-              Bastonyx Messenger
+              Bastonyx
             </span>
             <span className="text-app-muted" aria-hidden="true">
               /
@@ -705,22 +1306,47 @@ export default function App() {
             <span className="truncate text-app-muted">{activeViewLabel}</span>
           </div>
 
-          <div className="hidden items-center gap-4 text-xs text-app-muted lg:flex">
-            <span className="whitespace-nowrap">Memory-only vault</span>
+          <div className="hidden items-center gap-3 text-xs text-app-muted lg:flex">
+            <span className="whitespace-nowrap">
+              {googleUser ? 'Cloud Relay + RAM Vault' : 'Memory-only vault'}
+            </span>
             <span aria-hidden="true">·</span>
             <span className="font-mono whitespace-nowrap tabular-nums">
               {threads.length} chats / {attachments.length} files
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={handleWipeSession}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3.5 text-xs font-medium text-app-ink transition-colors hover:border-red-500/50 hover:text-red-400 whitespace-nowrap shrink-0"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Wipe RAM
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowGlobalSearch(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
+              title="Search all decrypted messages (Ctrl+K)"
+            >
+              <Search className="h-3.5 w-3.5 text-app-muted" />
+              <span className="hidden sm:inline">Search</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLockWorkspace}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
+              title="Lock workspace with passphrase & 2FA"
+            >
+              <Lock className="h-3.5 w-3.5 text-app-accent" />
+              <span className="hidden sm:inline">Lock</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleWipeSession}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-red-500/50 hover:text-red-400 whitespace-nowrap shrink-0"
+              title="Wipe all in-RAM threads, keys, and blobs"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Wipe RAM</span>
+            </button>
+          </div>
         </header>
 
         {/* Active View */}
@@ -733,14 +1359,30 @@ export default function App() {
               blobMap={blobMapRef.current}
               contacts={contacts}
               selectedThreadId={selectedThreadId}
+              highlightedMessageId={highlightedMessageId}
               burnSeconds={burnSeconds}
               nowMs={nowMs}
               currentUserName={currentUserName}
+              isCloudSignedIn={Boolean(googleUser)}
               onSelectThread={setSelectedThreadId}
               onBurnSecondsChange={setBurnSeconds}
               onSendMessage={handleSendMessage}
+              onBurnMessageNow={handleBurnMessageNow}
               onRotateThreadKey={handleRotateThreadKey}
               onCreateThread={handleCreateThread}
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'contacts' && (
+            <ContactsView
+              contacts={contacts}
+              isCloudSignedIn={Boolean(googleUser)}
+              onAddContact={handleAddContact}
+              onDeleteContact={handleDeleteContact}
+              onToggleVerifyContact={handleToggleVerifyContact}
+              onStartDirectChat={handleStartDirectChat}
+              onRedeemInviteCode={handleRedeemInviteCode}
               onNotify={notify}
             />
           )}
@@ -761,6 +1403,10 @@ export default function App() {
           {activeView === 'backup' && (
             <BackupView
               payload={backupPayload}
+              googleUser={googleUser}
+              driveAccessToken={driveAccessToken}
+              onSignInGoogle={handleSignInGoogle}
+              onSignOutGoogle={handleSignOutGoogle}
               onRestoreBackup={handleRestoreBackup}
               onNotify={notify}
             />
@@ -777,10 +1423,45 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* Compact Mobile Bottom Tab Bar (< md) */}
+        <nav
+          className="grid h-14 shrink-0 grid-cols-6 border-t border-app-border bg-app-surface md:hidden"
+          aria-label="Mobile workspace navigation"
+        >
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = activeView === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveView(id)}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                  active ? 'text-app-accent' : 'text-app-muted hover:text-app-ink'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
+      {/* Passphrase + 2FA Lock Screen */}
+      {isLocked && account && (
+        <LockScreen
+          account={account}
+          onUnlock={(updated) => {
+            if (updated) setAccount(updated);
+            setIsLocked(false);
+            notify('success', 'Workspace unlocked');
+          }}
+        />
+      )}
+
       {/* Tab-Switch Privacy Blur Curtain */}
-      {isBlurred && (
+      {isBlurred && !isLocked && (
         <div
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-app-bg/92 p-6 text-center backdrop-blur-md"
           onClick={() => setIsBlurred(false)}
@@ -800,6 +1481,16 @@ export default function App() {
         </div>
       )}
 
+      {/* Global Encrypted Search Modal */}
+      {showGlobalSearch && (
+        <GlobalSearchModal
+          threads={threads}
+          messages={messages}
+          onJumpToMessage={handleJumpToMessage}
+          onClose={() => setShowGlobalSearch(false)}
+        />
+      )}
+
       {/* Optional Account / Onboarding Flow */}
       {showOnboarding && (
         <OnboardingFlow
@@ -812,11 +1503,12 @@ export default function App() {
         />
       )}
 
-      {/* Privacy Shield, FAQ & About Modal */}
+      {/* Privacy Shield, Account Deletion, FAQ & Legal Modal */}
       {showHelpModal && (
         <HelpAboutModal
           shield={shield}
           account={account}
+          googleUser={googleUser}
           privacyBlurEnabled={privacyBlurEnabled}
           onTogglePrivacyBlur={setPrivacyBlurEnabled}
           onRotateShield={() => {
@@ -828,13 +1520,18 @@ export default function App() {
             notify('info', 'Privacy Shield rotated', 'New blinded relay IP and virtual MAC active.');
           }}
           onOpenAccountSetup={() => setShowOnboarding(true)}
+          onClearLocalAccount={handleClearLocalAccount}
+          onDeleteCloudAccount={handleDeleteCloudAccount}
           onClose={() => setShowHelpModal(false)}
         />
       )}
 
+      {/* Offline Status Indicator */}
+      <OfflineIndicator />
+
       {/* Toast Stack */}
       {toasts.length > 0 && (
-        <div className="fixed right-5 bottom-5 z-40 flex w-80 flex-col gap-2">
+        <div className="fixed right-4 bottom-16 z-40 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 md:right-5 md:bottom-5">
           {toasts.map((toast) => (
             <div
               key={toast.id}

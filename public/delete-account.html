@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Account &amp; Data Deletion — Bastonyx Messenger</title>
+    <meta
+      name="description"
+      content="How to permanently delete your Bastonyx Messenger account and associated cloud data."
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #090e17;
+        --surface: #101725;
+        --border: #233047;
+        --ink: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #34d399;
+        --danger: #f87171;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.65;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        padding: 40px 20px 72px;
+      }
+      header {
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 20px;
+        margin-bottom: 28px;
+      }
+      h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+      h2 { margin: 28px 0 10px; font-size: 18px; }
+      p, li { color: var(--muted); font-size: 15px; }
+      strong { color: var(--ink); }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .box {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px 20px;
+        margin: 18px 0;
+      }
+      .btn {
+        display: inline-block;
+        margin-top: 10px;
+        background: #10b981;
+        color: #090e17;
+        font-weight: 600;
+        padding: 10px 18px;
+        border-radius: 8px;
+        font-size: 14px;
+      }
+      .btn:hover { text-decoration: none; opacity: 0.92; }
+      nav { margin-top: 12px; font-size: 14px; display: flex; gap: 16px; flex-wrap: wrap; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Account &amp; Cloud Data Deletion</h1>
+        <p><strong>App:</strong> Bastonyx Messenger (<code>com.bastonyx.messenger</code>)</p>
+        <nav>
+          <a href="/">Open Bastonyx Messenger</a>
+          <a href="/privacy-policy.html">Privacy Policy</a>
+          <a href="/terms.html">Terms of Service</a>
+        </nav>
+      </header>
+
+      <div class="box">
+        <strong>Instant Self-Service Deletion (Recommended):</strong> You can permanently delete your
+        Bastonyx Messenger cloud account and all associated Firestore records immediately from inside the app.
+        <div>
+          <a class="btn" href="/">Launch Bastonyx Messenger</a>
+        </div>
+      </div>
+
+      <h2>Step-by-Step In-App Deletion</h2>
+      <ol>
+        <li>Open <strong>Bastonyx Messenger</strong> and ensure you are signed in with the Google account you wish to delete (via <strong>Backups &rarr; Sign in with Google</strong>).</li>
+        <li>Click <strong>Privacy Shield</strong> in the bottom-left sidebar (or open the mobile menu drawer).</li>
+        <li>Switch to the <strong>Account &amp; Data</strong> tab.</li>
+        <li>Click <strong>Delete Cloud Account &amp; Data</strong> and type <code>DELETE</code> to confirm.</li>
+        <li>If your login session is older than 5 minutes, Google will prompt you to re-authenticate once to authorize permanent account deletion.</li>
+      </ol>
+
+      <h2>What Data Is Deleted Immediately</h2>
+      <ul>
+        <li><strong>Firebase Authentication Account:</strong> Permanently deleted (UID, display name, and linked Google Auth credential).</li>
+        <li><strong>Public Key Profile:</strong> <code>/profiles/{uid}</code> deleted from Cloud Firestore.</li>
+        <li><strong>Room Index &amp; Memberships:</strong> All <code>/users/{uid}/roomRefs</code> entries and your <code>/relayRooms/*/members/{uid}</code> membership records are removed.</li>
+        <li><strong>Owned Rooms &amp; Invites:</strong> Active invite codes and cloud rooms you own are deleted.</li>
+        <li><strong>Local Browser Data:</strong> Your local Identity Lock Screen record, in-RAM threads, keys, and attachments are wiped immediately.</li>
+      </ul>
+
+      <h2>What Data Remains Under Your Direct Control</h2>
+      <ul>
+        <li><strong>Encrypted <code>.bstx</code> Backups in Google Drive:</strong> Files stored in your personal Google Drive are owned by you. You can delete them individually inside <strong>Backups &rarr; Google Drive</strong> before deleting your account, or directly in Google Drive at any time.</li>
+        <li><strong>Ephemeral Ciphertexts in Shared Rooms:</strong> Encrypted packets already sent to shared rooms expire automatically according to their burn timer (1 minute to 1 hour) and Firestore TTL policy.</li>
+        <li><strong>Revoking Google Drive OAuth Access:</strong> You can also revoke Bastonyx Messenger's OAuth access at any time from your <a href="https://myaccount.google.com/permissions" rel="noopener noreferrer" target="_blank">Google Account Third-Party Access</a> settings.</li>
+      </ul>
+
+      <h2>Manual Deletion Request (If Unable to Sign In)</h2>
+      <p>
+        If you no longer have access to the app, email the developer support address listed on the
+        Bastonyx Messenger Google Play Store page from the Google email address associated with your account
+        with the subject line <strong>"Bastonyx Account Deletion Request"</strong>. Requests are verified and
+        completed within 7 days.
+      </p>
+    </main>
+  </body>
+</html>
