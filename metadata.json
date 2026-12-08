@@ -1,5 +1,11 @@
 {
   "name": "Bastonyx Messenger",
   "description": "Private, memory-only Bastonyx Messenger workspace for chatting with voice messages, CNSA-aligned P-384 E2EE, and encrypted .bstx backups.",
-  "requestFramePermissions": ["microphone", "camera"]
+  "requestFramePermissions": [
+    "microphone",
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
