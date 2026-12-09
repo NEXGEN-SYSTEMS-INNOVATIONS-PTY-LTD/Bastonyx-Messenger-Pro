@@ -86,7 +86,7 @@ service cloud.firestore {
         && data.joinedAt == request.time;
     }
 
-    // Validation Blueprint: RelayRoom (zero-knowledge: no raw roomSeedBase64 required)
+    // Validation Blueprint: RelayRoom (zero-knowledge: no raw roomSeedBase64 allowed on new/updated rooms)
     function isValidRelayRoom(data, roomId) {
       return data.keys().hasAll([
           'id',
@@ -195,7 +195,7 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Validation Blueprint: EncryptedPacket (includes Firestore TTL expireAt timestamp)
+    // Validation Blueprint: EncryptedPacket (enforces bounded 1m..1h server-side TTL expireAt)
     function isValidEncryptedPacket(data, roomId, packetId) {
       return data.keys().hasAll([
           'id',
@@ -250,10 +250,12 @@ service cloud.firestore {
         && data.burnSeconds is number && data.burnSeconds >= 60 && data.burnSeconds <= 3600
         && data.expiresAtMs is number && data.expiresAtMs > 0
         && data.expireAt is timestamp
+        && data.expireAt > request.time
+        && data.expireAt <= request.time + duration.value(3660, 's')
         && data.createdAt == request.time;
     }
 
-    // Validation Blueprint: CallSignal (includes Firestore TTL expireAt timestamp)
+    // Validation Blueprint: CallSignal (enforces bounded <= 11m server-side TTL expireAt)
     function isValidCallSignal(data, roomId, signalId) {
       return data.keys().hasAll([
           'id',
@@ -291,6 +293,8 @@ service cloud.firestore {
         && data.mode in ['voice', 'video']
         && data.payload is string && data.payload.size() <= 16384
         && data.expireAt is timestamp
+        && data.expireAt > request.time
+        && data.expireAt <= request.time + duration.value(660, 's')
         && data.createdAt == request.time;
     }
 
@@ -424,8 +428,9 @@ service cloud.firestore {
           && incoming().inviteCode == existing().inviteCode
           && incoming().joinedAt == existing().joinedAt
           && (
-            // Action 1: Any room member rotating per-member ECDH wrapped room key for a new epoch
+            // Action 1: Room member rotating per-member ECDH wrapped key atomically with room keyEpoch bump
             (incoming().wrappedKeyEpoch == existing().wrappedKeyEpoch + 1
+              && incoming().wrappedKeyEpoch == getAfter(/databases/$(database)/documents/relayRooms/$(roomId)).data.keyEpoch
               && incoming().publicKeySpkiBase64 == existing().publicKeySpkiBase64
               && incoming().fingerprint == existing().fingerprint
               && incoming().diff(existing()).affectedKeys().hasOnly(['wrappedRoomKey', 'wrappedKeyEpoch']))
@@ -468,7 +473,8 @@ service cloud.firestore {
         allow delete: if isVerifiedUser()
           && isValidId(roomId)
           && isValidId(signalId)
-          && isRoomMember(roomId);
+          && isRoomMember(roomId)
+          && (existing().senderUid == request.auth.uid || isRoomOwner(roomId));
       }
     }
   }
