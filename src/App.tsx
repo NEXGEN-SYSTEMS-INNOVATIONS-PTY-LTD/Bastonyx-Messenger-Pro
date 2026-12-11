@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Archive,
+  Fingerprint,
   FolderOpen,
   Lock,
   Menu,
@@ -34,6 +35,7 @@ import {
   generateMaskedNetwork,
   loadFontPreference,
   loadLocalAccount,
+  saveLocalAccount,
   type AutonomousShieldState,
   type FontPreference,
   type LocalAccountRecord,
@@ -72,6 +74,7 @@ import {
   applyThemeToDocument,
   type AppThemeColors,
 } from './lib/themes';
+import { getEnrolledLoginCredentials } from './lib/webauthnBiometrics';
 import type {
   ActiveView,
   AttachmentFile,
@@ -127,7 +130,10 @@ export default function App() {
   const [fontPref, setFontPref] = useState<FontPreference>(() => loadFontPreference());
 
   const [account, setAccount] = useState<LocalAccountRecord | null>(() => loadLocalAccount());
-  const [isLocked, setIsLocked] = useState(false);
+  const [isLocked, setIsLocked] = useState<boolean>(() => {
+    const saved = loadLocalAccount();
+    return Boolean(saved?.requireLoginOnStart);
+  });
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
@@ -1000,8 +1006,8 @@ export default function App() {
       setShowOnboarding(true);
       notify(
         'info',
-        'Set up an identity passphrase first',
-        'Create a local identity passphrase (and optional 2FA) to enable the Lock Screen.'
+        'Set up Biometric / Passkey or Passphrase login',
+        'Register Face ID, Fingerprint, Passkey, or a passphrase to enable the Lock Screen.'
       );
       return;
     }
@@ -1250,13 +1256,17 @@ export default function App() {
           }}
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-app-muted transition-colors hover:bg-app-subtle hover:text-app-ink"
         >
-          <UserCheck className="h-4 w-4 shrink-0 text-app-accent" />
+          {getEnrolledLoginCredentials(account).length > 0 ? (
+            <Fingerprint className="h-4 w-4 shrink-0 text-app-accent" />
+          ) : (
+            <UserCheck className="h-4 w-4 shrink-0 text-app-accent" />
+          )}
           <div className="min-w-0">
             <div className="truncate font-medium text-app-ink">{currentUserName}</div>
             <div className="truncate text-[11px] text-app-muted">
               {account
-                ? `${account.identifier}${account.twoFaEnabled ? ' · 2FA' : ''}`
-                : 'Set up identity & 2FA'}
+                ? `${account.identifier}${getEnrolledLoginCredentials(account).length > 0 ? ' · Passkey' : ''}${account.twoFaEnabled ? ' · 2FA' : ''}`
+                : 'Biometric / Passkey login'}
             </div>
           </div>
         </button>
@@ -1331,10 +1341,23 @@ export default function App() {
               type="button"
               onClick={handleLockWorkspace}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
-              title="Lock workspace with passphrase & 2FA"
+              title={
+                account
+                  ? 'Lock workspace (Biometric / Passkey / Passphrase)'
+                  : 'Sign in with Biometric / Passkey'
+              }
             >
-              <Lock className="h-3.5 w-3.5 text-app-accent" />
-              <span className="hidden sm:inline">Lock</span>
+              {account ? (
+                <>
+                  <Lock className="h-3.5 w-3.5 text-app-accent" />
+                  <span className="hidden sm:inline">Lock</span>
+                </>
+              ) : (
+                <>
+                  <Fingerprint className="h-3.5 w-3.5 text-app-accent" />
+                  <span className="hidden sm:inline">Passkey Login</span>
+                </>
+              )}
             </button>
 
             <button
@@ -1520,6 +1543,10 @@ export default function App() {
             notify('info', 'Privacy Shield rotated', 'New blinded relay IP and virtual MAC active.');
           }}
           onOpenAccountSetup={() => setShowOnboarding(true)}
+          onUpdateAccount={(updated) => {
+            saveLocalAccount(updated);
+            setAccount(updated);
+          }}
           onClearLocalAccount={handleClearLocalAccount}
           onDeleteCloudAccount={handleDeleteCloudAccount}
           onClose={() => setShowHelpModal(false)}

@@ -2,17 +2,17 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --theme-bg: #090e17;
-  --theme-surface: #101725;
-  --theme-surface-subtle: #162033;
-  --theme-border: #233047;
+  --theme-bg: #070b14;
+  --theme-surface: #0e1525;
+  --theme-surface-subtle: #152038;
+  --theme-border: #223354;
   --theme-text: #f1f5f9;
   --theme-text-muted: #94a3b8;
-  --theme-accent: #34d399;
-  --theme-accent-soft: rgba(52, 211, 153, 0.14);
-  --theme-accent-border: rgba(52, 211, 153, 0.35);
-  --theme-btn-bg: #10b981;
-  --theme-btn-fg: #090e17;
+  --theme-accent: #38bdf8;
+  --theme-accent-soft: rgba(56, 189, 248, 0.16);
+  --theme-accent-border: rgba(56, 189, 248, 0.4);
+  --theme-btn-bg: #2563eb;
+  --theme-btn-fg: #ffffff;
 }
 
 @theme inline {

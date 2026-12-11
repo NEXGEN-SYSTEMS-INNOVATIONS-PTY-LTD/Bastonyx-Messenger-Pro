@@ -10,6 +10,7 @@
     "lint": "tsc --noEmit",
     "audit:rules": "eslint firestore.rules",
     "prepare:playstore": "node scripts/prepare-play-store.mjs",
+    "package:playstore": "node scripts/package-play-release.mjs",
     "deploy:firebase": "npm run build && firebase deploy"
   },
   "dependencies": {

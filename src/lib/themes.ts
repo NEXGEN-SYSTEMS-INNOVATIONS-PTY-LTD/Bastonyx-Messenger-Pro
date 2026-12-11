@@ -29,20 +29,20 @@ export interface QuickAccentOption {
 
 export const QUICK_ACCENTS: QuickAccentOption[] = [
   {
+    id: 'blue',
+    label: 'Bright Blue',
+    accentDark: '#38bdf8',
+    buttonDark: '#2563eb',
+    accentLight: '#1d4ed8',
+    buttonLight: '#2563eb',
+  },
+  {
     id: 'green',
     label: 'Green',
     accentDark: '#34d399',
     buttonDark: '#10b981',
     accentLight: '#047857',
     buttonLight: '#059669',
-  },
-  {
-    id: 'blue',
-    label: 'Blue',
-    accentDark: '#60a5fa',
-    buttonDark: '#2563eb',
-    accentLight: '#1d4ed8',
-    buttonLight: '#2563eb',
   },
   {
     id: 'red',
@@ -64,11 +64,27 @@ export const QUICK_ACCENTS: QuickAccentOption[] = [
 
 export const THEME_PRESETS: AppThemePreset[] = [
   {
-    id: 'default-dark-green',
-    name: 'Default Dark · Green',
-    tagline: 'Deep obsidian slate with emerald green menu & header fonts',
+    id: 'default-dark-blue',
+    name: 'Default Dark · Bright Blue',
+    tagline: 'Deep obsidian dark background with highlighted bright electric blue accents',
     isDark: true,
     isDefault: true,
+    colors: {
+      bg: '#070b14',
+      surface: '#0e1525',
+      surfaceSubtle: '#152038',
+      border: '#223354',
+      text: '#f1f5f9',
+      textMuted: '#94a3b8',
+      accent: '#38bdf8',
+      buttonBg: '#2563eb',
+    },
+  },
+  {
+    id: 'dark-green',
+    name: 'Obsidian · Green',
+    tagline: 'Deep obsidian slate with emerald green menu & header fonts',
+    isDark: true,
     colors: {
       bg: '#090e17',
       surface: '#101725',
@@ -78,22 +94,6 @@ export const THEME_PRESETS: AppThemePreset[] = [
       textMuted: '#94a3b8',
       accent: '#34d399',
       buttonBg: '#10b981',
-    },
-  },
-  {
-    id: 'dark-blue',
-    name: 'Midnight · Blue',
-    tagline: 'Dark steel workspace with crisp cobalt blue menu & header accents',
-    isDark: true,
-    colors: {
-      bg: '#090e1a',
-      surface: '#10182b',
-      surfaceSubtle: '#17223a',
-      border: '#253554',
-      text: '#f1f5f9',
-      textMuted: '#94a3b8',
-      accent: '#60a5fa',
-      buttonBg: '#2563eb',
     },
   },
   {
@@ -216,8 +216,8 @@ export function applyThemeToDocument(colors: AppThemeColors): void {
   root.style.setProperty('--theme-text', colors.text);
   root.style.setProperty('--theme-text-muted', colors.textMuted);
   root.style.setProperty('--theme-accent', colors.accent);
-  root.style.setProperty('--theme-accent-soft', hexWithAlpha(colors.accent, isDark ? 0.14 : 0.1));
-  root.style.setProperty('--theme-accent-border', hexWithAlpha(colors.accent, isDark ? 0.35 : 0.28));
+  root.style.setProperty('--theme-accent-soft', hexWithAlpha(colors.accent, isDark ? 0.16 : 0.1));
+  root.style.setProperty('--theme-accent-border', hexWithAlpha(colors.accent, isDark ? 0.4 : 0.28));
   root.style.setProperty('--theme-btn-bg', colors.buttonBg);
   root.style.setProperty('--theme-btn-fg', getReadableForeground(colors.buttonBg));
 }

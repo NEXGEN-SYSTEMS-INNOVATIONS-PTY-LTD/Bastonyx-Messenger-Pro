@@ -26,8 +26,8 @@ export default defineConfig(() => {
           short_name: 'Bastonyx',
           description:
             'Zero-knowledge, end-to-end encrypted messenger with voice notes, WebRTC calls, and encrypted .bstx backups.',
-          theme_color: '#090e17',
-          background_color: '#090e17',
+          theme_color: '#070b14',
+          background_color: '#070b14',
           display: 'standalone',
           orientation: 'any',
           start_url: '/',

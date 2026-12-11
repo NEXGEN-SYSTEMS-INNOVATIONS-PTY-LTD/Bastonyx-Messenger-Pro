@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
@@ -8,6 +8,7 @@ import {
   ExternalLink,
   EyeOff,
   FileText,
+  Fingerprint,
   HelpCircle,
   Info,
   KeyRound,
@@ -18,6 +19,19 @@ import {
   X,
 } from 'lucide-react';
 import type { AutonomousShieldState, LocalAccountRecord } from '../lib/autonomousShield';
+import {
+  applyVerifiedSignCount,
+  detectPlatformBiometricLabel,
+  formatWebAuthnError,
+  getBiometricAlgorithmLabel,
+  getBiometricSupportStatus,
+  getEnrolledLoginCredentials,
+  registerLoginCredential,
+  verifyBiometricAssertion,
+  type BiometricCredentialRecord,
+  type BiometricSupportStatus,
+  type LoginCredentialKind,
+} from '../lib/webauthnBiometrics';
 import { buildWebRtcIceConfig } from '../lib/webrtcConfig';
 
 interface HelpAboutModalProps {
@@ -28,6 +42,7 @@ interface HelpAboutModalProps {
   onTogglePrivacyBlur: (enabled: boolean) => void;
   onRotateShield: () => void;
   onOpenAccountSetup: () => void;
+  onUpdateAccount: (updated: LocalAccountRecord) => void;
   onClearLocalAccount: () => void;
   onDeleteCloudAccount: () => Promise<void>;
   onClose: () => void;
@@ -60,6 +75,7 @@ export default function HelpAboutModal({
   onTogglePrivacyBlur,
   onRotateShield,
   onOpenAccountSetup,
+  onUpdateAccount,
   onClearLocalAccount,
   onDeleteCloudAccount,
   onClose,
@@ -69,6 +85,113 @@ export default function HelpAboutModal({
   const [deletingCloud, setDeletingCloud] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
+  const [biometricSupport, setBiometricSupport] = useState<BiometricSupportStatus | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState<string | null>(null);
+  const [biometricFeedback, setBiometricFeedback] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const enrolledCredentials = getEnrolledLoginCredentials(account);
+  const hasPassphrase = Boolean(account?.passHashHex && account.passHashHex.trim().length > 0);
+  const platformLabel = detectPlatformBiometricLabel();
+
+  useEffect(() => {
+    let active = true;
+    void getBiometricSupportStatus().then((status) => {
+      if (active) setBiometricSupport(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleEnrollCredential = async (mode: LoginCredentialKind) => {
+    if (!account || biometricBusy) return;
+    setBiometricFeedback(null);
+    setBiometricBusy(`enrolling:${mode}`);
+    try {
+      const credential = await registerLoginCredential(
+        {
+          displayName: account.displayName,
+          identifier: account.identifier,
+        },
+        mode,
+        {
+          excludeCredentialIds: enrolledCredentials.map((c) => c.credentialIdBase64Url),
+        }
+      );
+      const nextList = [
+        ...enrolledCredentials.filter(
+          (c) => c.credentialIdBase64Url !== credential.credentialIdBase64Url
+        ),
+        credential,
+      ];
+      onUpdateAccount({
+        ...account,
+        biometricCredential: account.biometricCredential ?? credential,
+        passkeys: nextList,
+      });
+      setBiometricFeedback({
+        kind: 'success',
+        text: `${credential.label} enrolled (${getBiometricAlgorithmLabel(credential.publicKeyAlg)}).`,
+      });
+    } catch (err) {
+      setBiometricFeedback({
+        kind: 'error',
+        text: formatWebAuthnError(err),
+      });
+    } finally {
+      setBiometricBusy(null);
+    }
+  };
+
+  const handleTestCredential = async (cred: BiometricCredentialRecord) => {
+    if (!account || biometricBusy) return;
+    setBiometricFeedback(null);
+    setBiometricBusy(`testing:${cred.credentialIdBase64Url}`);
+    try {
+      const result = await verifyBiometricAssertion(cred);
+      const updated = applyVerifiedSignCount(
+        account,
+        cred.credentialIdBase64Url,
+        result.nextSignCount
+      );
+      onUpdateAccount(updated);
+      setBiometricFeedback({
+        kind: 'success',
+        text: `${cred.label} assertion cryptographically verified.`,
+      });
+    } catch (err) {
+      setBiometricFeedback({
+        kind: 'error',
+        text: formatWebAuthnError(err),
+      });
+    } finally {
+      setBiometricBusy(null);
+    }
+  };
+
+  const handleRemoveCredential = (credId: string) => {
+    if (!account) return;
+    const remaining = enrolledCredentials.filter((c) => c.credentialIdBase64Url !== credId);
+    if (remaining.length === 0 && !hasPassphrase) {
+      setBiometricFeedback({
+        kind: 'error',
+        text: 'Add a backup Passphrase or another Passkey before removing your last login key.',
+      });
+      return;
+    }
+    onUpdateAccount({
+      ...account,
+      passkeys: remaining,
+      biometricCredential: remaining[0] ?? null,
+    });
+    setBiometricFeedback({
+      kind: 'success',
+      text: 'Credential removed from local login list.',
+    });
+  };
 
   const iceBundle = buildWebRtcIceConfig();
   const baseOrigin =
@@ -252,6 +375,161 @@ export default function HelpAboutModal({
                 >
                   {account ? 'Manage Identity' : 'Set Up Identity & 2FA'}
                 </button>
+              </div>
+
+              {/* Biometric & Passkey (Keypass) Login Management */}
+              <div className="space-y-3 rounded-lg border border-app-border bg-app-bg px-4 py-3.5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <Fingerprint className="mt-0.5 h-4 w-4 shrink-0 text-app-accent" />
+                    <div className="text-xs">
+                      <div className="font-medium text-app-ink">
+                        Biometric &amp; Passkey (Keypass) Login
+                      </div>
+                      <div className="mt-0.5 text-app-muted">
+                        Enroll Face ID, Touch ID, Windows Hello, Android Fingerprint, or a synced
+                        Passkey / FIDO2 Security Key to sign in and unlock Bastonyx without typing a
+                        passphrase.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {!account ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-app-border pt-2.5 text-xs">
+                    <span className="text-app-muted">
+                      Create a passwordless Biometric / Passkey identity or set up a Passphrase first.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenAccountSetup();
+                      }}
+                      className="rounded-lg bg-app-btn px-3 py-1.5 text-xs font-semibold text-app-btn-fg whitespace-nowrap"
+                    >
+                      Set Up Biometric / Passkey Login
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3 border-t border-app-border pt-2.5">
+                    {enrolledCredentials.length > 0 && (
+                      <div className="space-y-2">
+                        {enrolledCredentials.map((cred) => {
+                          const isTesting = biometricBusy === `testing:${cred.credentialIdBase64Url}`;
+                          return (
+                            <div
+                              key={cred.credentialIdBase64Url}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-app-border bg-app-surface px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-medium text-app-ink">
+                                  {cred.label}{' '}
+                                  <span className="font-mono text-[10px] uppercase text-app-accent">
+                                    · {cred.kind === 'passkey' ? 'Passkey' : 'Biometric'}
+                                  </span>
+                                </div>
+                                <div className="truncate font-mono text-[11px] text-app-muted">
+                                  {getBiometricAlgorithmLabel(cred.publicKeyAlg)} · {cred.rpId}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={biometricBusy !== null}
+                                  onClick={() => void handleTestCredential(cred)}
+                                  className="rounded-md border border-app-border bg-app-bg px-2.5 py-1 text-[11px] font-medium text-app-ink hover:border-app-accent-border disabled:opacity-40"
+                                >
+                                  {isTesting ? 'Verifying...' : 'Test'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={biometricBusy !== null}
+                                  onClick={() => handleRemoveCredential(cred.credentialIdBase64Url)}
+                                  className="rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-40"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-app-border bg-app-surface px-3 py-2 text-xs">
+                      <div>
+                        <div className="font-medium text-app-ink">
+                          Require Login on App Startup
+                        </div>
+                        <div className="text-[11px] text-app-muted">
+                          Locks Bastonyx automatically when reopened until verified.
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(account.requireLoginOnStart)}
+                        onChange={(e) =>
+                          onUpdateAccount({
+                            ...account,
+                            requireLoginOnStart: e.target.checked,
+                          })
+                        }
+                        className="h-4 w-4 shrink-0 accent-[var(--theme-accent)]"
+                      />
+                    </label>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] text-app-muted">
+                        {biometricSupport === null
+                          ? 'Checking WebAuthn support...'
+                          : biometricSupport.platformAvailable
+                            ? 'Platform biometrics & Passkeys ready.'
+                            : biometricSupport.reason || 'Passkeys supported.'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={
+                            biometricBusy !== null ||
+                            !biometricSupport?.supported ||
+                            !biometricSupport?.platformAvailable
+                          }
+                          onClick={() => void handleEnrollCredential('biometric')}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-app-btn px-3 py-1.5 text-xs font-semibold text-app-btn-fg transition-opacity hover:opacity-90 disabled:opacity-40"
+                        >
+                          <Fingerprint className="h-3.5 w-3.5" />
+                          {biometricBusy === 'enrolling:biometric'
+                            ? 'Enrolling...'
+                            : `Add ${platformLabel}`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={biometricBusy !== null || !biometricSupport?.passkeySupported}
+                          onClick={() => void handleEnrollCredential('passkey')}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs font-semibold text-app-ink hover:border-app-accent-border disabled:opacity-40"
+                        >
+                          <KeyRound className="h-3.5 w-3.5 text-app-accent" />
+                          {biometricBusy === 'enrolling:passkey'
+                            ? 'Registering...'
+                            : 'Add Passkey / Key'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {biometricFeedback && (
+                  <div
+                    className={`rounded-lg border px-3 py-2 text-xs ${
+                      biometricFeedback.kind === 'success'
+                        ? 'border-app-accent-border bg-app-accent-soft text-app-ink'
+                        : 'border-red-500/40 bg-red-500/10 text-red-400'
+                    }`}
+                  >
+                    {biometricFeedback.text}
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end">

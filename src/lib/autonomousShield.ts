@@ -1,3 +1,5 @@
+import type { BiometricCredentialRecord } from './webauthnBiometrics';
+
 export interface AutonomousShieldState {
   maskedIp: string;
   exitNode: string;
@@ -9,11 +11,14 @@ export interface AutonomousShieldState {
 export interface LocalAccountRecord {
   displayName: string;
   identifier: string;
-  method: 'email' | 'phone';
+  method: 'email' | 'phone' | 'passkey';
   passHashHex: string;
   twoFaEnabled: boolean;
   twoFaSecret: string | null;
   recoveryCodeHashes?: string[];
+  biometricCredential?: BiometricCredentialRecord | null;
+  passkeys?: BiometricCredentialRecord[];
+  requireLoginOnStart?: boolean;
   createdAt: string;
 }
 
