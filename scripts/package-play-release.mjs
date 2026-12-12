@@ -27,6 +27,7 @@ function run(cmd) {
 function addDirToZip(zipFolder, diskDir) {
   const entries = fs.readdirSync(diskDir, { withFileTypes: true });
   for (const entry of entries) {
+    if (entry.name === 'downloads' || entry.name === 'build' || entry.name === '.gradle') continue;
     const fullPath = path.join(diskDir, entry.name);
     if (entry.isDirectory()) {
       addDirToZip(zipFolder.folder(entry.name), fullPath);
@@ -95,6 +96,13 @@ async function main() {
   const zip = new JSZip();
 
   addDirToZip(zip.folder('dist'), DIST);
+  if (fs.existsSync(path.join(ROOT, 'android'))) {
+    addDirToZip(zip.folder('android'), path.join(ROOT, 'android'));
+  }
+  const ghWorkflow = path.join(ROOT, '.github', 'workflows', 'build-android.yml');
+  if (fs.existsSync(ghWorkflow)) {
+    zip.folder('.github').folder('workflows').file('build-android.yml', fs.readFileSync(ghWorkflow));
+  }
   addDirToZip(zip.folder('play-store-assets'), path.join(ROOT, 'play-store-assets'));
   zip.folder('play-store-assets').file(
     'play-icon-512x512.png',
@@ -133,9 +141,19 @@ async function main() {
   });
   fs.writeFileSync(outPath, buffer);
 
+  // Also publish downloadable Android Build Kit into public/downloads and dist/downloads
+  const kitName = `bastonyx-android-build-kit-v${pkg.version}.zip`;
+  const publicDownloads = path.join(ROOT, 'public', 'downloads');
+  const distDownloads = path.join(DIST, 'downloads');
+  fs.mkdirSync(publicDownloads, { recursive: true });
+  fs.mkdirSync(distDownloads, { recursive: true });
+  fs.writeFileSync(path.join(publicDownloads, kitName), buffer);
+  fs.writeFileSync(path.join(distDownloads, kitName), buffer);
+
   const sizeKb = (buffer.byteLength / 1024).toFixed(1);
   console.log('\n========================================');
   console.log(`PACKAGED: release/${outName} (${sizeKb} KB)`);
+  console.log(`WEB DOWNLOAD KIT: public/downloads/${kitName}`);
   console.log(`DIST FILES VERIFIED: ${requiredDistFiles.length}/${requiredDistFiles.length}`);
   console.log(`ASSET LINKS SHA-256 STAMPED: ${hasRealSha ? 'YES' : 'PENDING (replace after Play App Signing)'}`);
   console.log(`TWA MANIFEST CONFIGURED: ${hasRealTwaManifest ? 'YES' : 'PENDING (run npm run prepare:playstore -- --domain ...)'}`);

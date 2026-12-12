@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Fingerprint, KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
+import { Fingerprint, KeyRound, ShieldCheck, Unlock } from 'lucide-react';
+import { BRAND_LOGO_URL } from '../lib/brand';
 import {
   computeTotpCode,
   hashPassphrase,
@@ -151,9 +152,11 @@ export default function LockScreen({ account, onUnlock }: LockScreenProps) {
     >
       <div className="w-full max-w-md rounded-xl border border-app-border bg-app-surface p-6 shadow-2xl">
         <div className="flex items-center gap-3 border-b border-app-border pb-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-app-accent-border bg-app-accent-soft text-app-accent">
-            <Lock className="h-5 w-5" />
-          </div>
+          <img
+            src={BRAND_LOGO_URL}
+            alt="Bastonyx Messenger"
+            className="h-11 w-11 shrink-0 rounded-lg border border-app-accent-border/80 object-cover"
+          />
           <div className="min-w-0">
             <h1 id="lock-screen-title" className="text-base font-semibold text-app-ink">
               Workspace Locked

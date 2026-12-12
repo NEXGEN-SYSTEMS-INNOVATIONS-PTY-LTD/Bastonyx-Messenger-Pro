@@ -1,0 +1,30 @@
+# Dependencies & Logs
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# Build Outputs
+dist/
+dev-dist/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+
+# OS, Workspace & Editor Files
+.aistudio/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

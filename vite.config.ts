@@ -80,6 +80,7 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [
             /^\/\.well-known\//,
+            /^\/downloads\//,
             /^\/privacy-policy\.html$/,
             /^\/delete-account\.html$/,
             /^\/terms\.html$/,
@@ -120,6 +121,20 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'android-binary-download-headers',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url || '').split('?')[0];
+            if (urlPath.endsWith('.apk')) {
+              const filename = path.basename(urlPath);
+              res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+              res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+            }
+            next();
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -140,6 +155,7 @@ export default defineConfig(() => {
       },
     ],
     build: {
+      sourcemap: false,
       rollupOptions: {
         output: {
           manualChunks: {

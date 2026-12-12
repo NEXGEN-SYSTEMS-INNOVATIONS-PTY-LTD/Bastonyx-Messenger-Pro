@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystorePath = System.getenv("BASTONYX_KEYSTORE_PATH") ?: ""
+def keystorePass = System.getenv("BASTONYX_KEYSTORE_PASS") ?: ""
+def keyAliasName = System.getenv("BASTONYX_KEY_ALIAS") ?: "bastonyx-release"
+def keyAliasPass = System.getenv("BASTONYX_KEY_PASS") ?: keystorePass
+
+android {
+    namespace 'com.bastonyx.messenger'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.bastonyx.messenger"
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName "2.0.0"
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath && file(keystorePath).exists()) {
+                storeFile file(keystorePath)
+                storePassword keystorePass
+                keyAlias keyAliasName
+                keyPassword keyAliasPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystorePath && file(keystorePath).exists()) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+        }
+    }
+}
+
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

@@ -60,6 +60,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes bastonyx-spin-logo {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bastonyx-spin-ring-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-bastonyx-logo-spin {
+  animation: bastonyx-spin-logo 5.6s linear infinite;
+  will-change: transform;
+}
+
+.animate-bastonyx-ring-reverse {
+  animation: bastonyx-spin-ring-reverse 14s linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-bastonyx-logo-spin,
+  .animate-bastonyx-ring-reverse {
+    animation: none;
+  }
+}
+
 /* Official Google Sign-In Material Button Styling */
 .gsi-material-button {
   -moz-user-select: none;

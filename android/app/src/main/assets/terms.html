@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Terms of Service — Bastonyx Messenger</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #070b14;
+        --surface: #0e1525;
+        --border: #223354;
+        --ink: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.65;
+      }
+      main { max-width: 780px; margin: 0 auto; padding: 40px 20px 72px; }
+      header { border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 28px; }
+      h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+      h2 { margin: 28px 0 10px; font-size: 18px; }
+      p, li { color: var(--muted); font-size: 15px; }
+      strong { color: var(--ink); }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      nav { margin-top: 12px; font-size: 14px; display: flex; gap: 16px; flex-wrap: wrap; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Terms of Service — Bastonyx Messenger</h1>
+        <p><strong>Effective Date:</strong> December 2026</p>
+        <nav>
+          <a href="/">Open Bastonyx Messenger</a>
+          <a href="/privacy-policy.html">Privacy Policy</a>
+          <a href="/delete-account.html">Account &amp; Data Deletion</a>
+        </nav>
+      </header>
+
+      <h2>1. Acceptance of Terms</h2>
+      <p>
+        By accessing or installing Bastonyx Messenger, you agree to these Terms of Service and our
+        <a href="/privacy-policy.html">Privacy Policy</a>.
+      </p>
+
+      <h2>2. Ephemeral Architecture &amp; User Responsibility for Keys</h2>
+      <p>
+        Bastonyx Messenger operates as a zero-knowledge, memory-only messaging workspace. Because we do not
+        store plaintext messages, backup passphrases, or private decryption keys on our servers,
+        <strong>we cannot recover lost .bstx backup passwords, 2FA recovery codes, or deleted invite tokens</strong>.
+        You are solely responsible for safeguarding your backup credentials and recovery codes.
+      </p>
+
+      <h2>3. Cryptographic Notice</h2>
+      <p>
+        Bastonyx Messenger implements end-to-end encryption using standard browser Web Crypto API primitives
+        (ECDH P-384, ECDSA P-384, HKDF-SHA384, AES-256-GCM, and PBKDF2-SHA256). The software is provided
+        without formal third-party FIPS 140-3 or government certification claims.
+      </p>
+
+      <h2>4. Acceptable Use</h2>
+      <p>
+        You agree not to use Bastonyx Messenger for unlawful activities, harassment, malware distribution,
+        or automated abuse of the Cloud Relay infrastructure.
+      </p>
+
+      <h2>5. Termination &amp; Deletion</h2>
+      <p>
+        You may stop using Bastonyx Messenger and permanently delete your cloud account and records at any time
+        via the in-app deletion tool or <a href="/delete-account.html">/delete-account.html</a>.
+      </p>
+    </main>
+  </body>
+</html>

@@ -4,6 +4,7 @@ import {
   Archive,
   Fingerprint,
   FolderOpen,
+  Globe,
   Lock,
   Menu,
   MessageSquare,
@@ -26,8 +27,10 @@ import LockScreen from './components/LockScreen';
 import OfflineIndicator from './components/OfflineIndicator';
 import OnboardingFlow from './components/OnboardingFlow';
 import PWAInstallButton from './components/PWAInstallButton';
+import SplashSequence from './components/SplashSequence';
 import ThemesView from './components/ThemesView';
 import TranscriptsView from './components/TranscriptsView';
+import WebsiteHome from './components/WebsiteHome';
 import {
   applyFontPreference,
   clearLocalAccount,
@@ -40,6 +43,7 @@ import {
   type FontPreference,
   type LocalAccountRecord,
 } from './lib/autonomousShield';
+import { BRAND_LOGO_URL } from './lib/brand';
 import type { DecryptedBackupData } from './lib/backupCrypto';
 import {
   initDriveAuth,
@@ -114,7 +118,23 @@ function getInitialViewFromUrl(): ActiveView {
   return 'transcripts';
 }
 
+function getInitialSurfaceMode(): 'splash' | 'website' | 'app' {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('app') === '1' || (params.get('view') && VALID_VIEWS.has(params.get('view') as ActiveView))) {
+      return 'app';
+    }
+  } catch {
+    // Ignore malformed URLs
+  }
+  return 'splash';
+}
+
 export default function App() {
+  const [surfaceMode, setSurfaceMode] = useState<'splash' | 'website' | 'app'>(() =>
+    getInitialSurfaceMode()
+  );
+  const [splashRunKey, setSplashRunKey] = useState(0);
   const [activeView, setActiveView] = useState<ActiveView>(() => getInitialViewFromUrl());
   const [threads, setThreads] = useState<ConversationThread[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -1185,7 +1205,11 @@ export default function App() {
       <div>
         <div className="flex h-14 items-center justify-between border-b border-app-border px-5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Lock className="h-4 w-4 shrink-0 text-app-accent" />
+            <img
+              src={BRAND_LOGO_URL}
+              alt="Bastonyx Messenger"
+              className="h-7 w-7 shrink-0 rounded-md border border-app-accent-border/60 object-cover"
+            />
             <span className="truncate font-display text-base font-bold tracking-tight text-app-ink">
               Bastonyx
             </span>
@@ -1225,9 +1249,21 @@ export default function App() {
         </nav>
       </div>
 
-      {/* Bottom Identity, PWA Install & Privacy Shield Controls */}
+      {/* Bottom Identity, PWA Install, Website & Privacy Shield Controls */}
       <div className="space-y-2 border-t border-app-border p-3">
         <PWAInstallButton />
+
+        <button
+          type="button"
+          onClick={() => {
+            setSurfaceMode('website');
+            setMobileMenuOpen(false);
+          }}
+          className="flex w-full items-center gap-2 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-left text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border"
+        >
+          <Globe className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+          <span className="truncate">Bastonyx Website &amp; Downloads</span>
+        </button>
 
         <button
           type="button"
@@ -1274,6 +1310,33 @@ export default function App() {
     </>
   );
 
+  if (surfaceMode === 'splash') {
+    return (
+      <SplashSequence
+        key={splashRunKey}
+        onComplete={() => setSurfaceMode('website')}
+      />
+    );
+  }
+
+  if (surfaceMode === 'website') {
+    return (
+      <WebsiteHome
+        onLaunchApp={() => setSurfaceMode('app')}
+        onOpenPasskeyLogin={() => {
+          setSurfaceMode('app');
+          if (!isLocked) {
+            setShowOnboarding(true);
+          }
+        }}
+        onReplayIntro={() => {
+          setSplashRunKey((k) => k + 1);
+          setSurfaceMode('splash');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-app-bg text-app-ink">
       {/* Desktop Left Workspace Sidebar */}
@@ -1307,6 +1370,11 @@ export default function App() {
             >
               <Menu className="h-4 w-4" />
             </button>
+            <img
+              src={BRAND_LOGO_URL}
+              alt=""
+              className="h-6 w-6 shrink-0 rounded-md border border-app-accent-border/50 object-cover md:hidden"
+            />
             <span className="font-semibold text-app-ink whitespace-nowrap shrink-0">
               Bastonyx
             </span>
@@ -1489,7 +1557,11 @@ export default function App() {
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-app-bg/92 p-6 text-center backdrop-blur-md"
           onClick={() => setIsBlurred(false)}
         >
-          <Shield className="h-10 w-10 text-app-accent" />
+          <img
+            src={BRAND_LOGO_URL}
+            alt="Bastonyx Messenger"
+            className="h-24 w-24 rounded-2xl border border-app-accent-border/80 object-cover shadow-[0_0_32px_rgba(56,189,248,0.25)]"
+          />
           <h2 className="mt-4 text-lg font-semibold text-app-ink">Privacy Curtain Active</h2>
           <p className="mt-1 max-w-sm text-sm text-app-muted">
             Workspace masked while the tab was inactive. Click anywhere to resume your session.

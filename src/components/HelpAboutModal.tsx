@@ -2,9 +2,7 @@ import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
-  Check,
   CheckCircle2,
-  Copy,
   ExternalLink,
   EyeOff,
   FileText,
@@ -84,7 +82,6 @@ export default function HelpAboutModal({
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingCloud, setDeletingCloud] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
   const [biometricSupport, setBiometricSupport] = useState<BiometricSupportStatus | null>(null);
   const [biometricBusy, setBiometricBusy] = useState<string | null>(null);
   const [biometricFeedback, setBiometricFeedback] = useState<{
@@ -194,45 +191,11 @@ export default function HelpAboutModal({
   };
 
   const iceBundle = buildWebRtcIceConfig();
-  const baseOrigin =
-    ((import.meta.env.VITE_APP_ORIGIN as string | undefined)?.trim() ||
-      (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, '');
   const privacyPolicyUrl =
     (import.meta.env.VITE_PRIVACY_POLICY_URL as string | undefined) || '/privacy-policy.html';
   const deletionPolicyUrl =
     (import.meta.env.VITE_ACCOUNT_DELETION_URL as string | undefined) || '/delete-account.html';
   const termsUrl = (import.meta.env.VITE_TERMS_URL as string | undefined) || '/terms.html';
-
-  const toAbsoluteUrl = (pathOrUrl: string) =>
-    /^https?:\/\//i.test(pathOrUrl) ? pathOrUrl : `${baseOrigin}${pathOrUrl}`;
-
-  const playConsoleUrls = [
-    { key: 'privacy', label: 'Privacy Policy URL', url: toAbsoluteUrl(privacyPolicyUrl) },
-    { key: 'deletion', label: 'Account Deletion URL', url: toAbsoluteUrl(deletionPolicyUrl) },
-    { key: 'terms', label: 'Terms of Service URL', url: toAbsoluteUrl(termsUrl) },
-    {
-      key: 'assetlinks',
-      label: 'Digital Asset Links URL',
-      url: toAbsoluteUrl('/.well-known/assetlinks.json'),
-    },
-    {
-      key: 'manifest',
-      label: 'Web App Manifest URL',
-      url: toAbsoluteUrl('/manifest.webmanifest'),
-    },
-  ];
-
-  const handleCopyUrl = async (key: string, url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedUrlKey(key);
-      window.setTimeout(() => {
-        setCopiedUrlKey((curr) => (curr === key ? null : curr));
-      }, 2000);
-    } catch {
-      // Ignore clipboard permission errors in restricted frames
-    }
-  };
 
   const handleConfirmCloudDeletion = async () => {
     if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
@@ -734,45 +697,6 @@ export default function HelpAboutModal({
                   Terms of Service
                   <ExternalLink className="h-3 w-3 text-app-muted" />
                 </a>
-              </div>
-
-              {/* Copyable Play Console & Google OAuth Verification URLs */}
-              <div className="rounded-lg border border-app-border bg-app-bg p-4 space-y-2.5">
-                <div className="text-xs font-semibold text-app-ink">
-                  Play Console &amp; OAuth Verification URLs
-                </div>
-                <div className="space-y-1.5">
-                  {playConsoleUrls.map((item) => (
-                    <div
-                      key={item.key}
-                      className="flex items-center justify-between gap-2 rounded-md border border-app-border bg-app-surface px-3 py-1.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-medium text-app-ink">{item.label}</div>
-                        <div className="truncate font-mono text-[11px] text-app-muted">
-                          {item.url}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyUrl(item.key, item.url)}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-app-border bg-app-bg px-2 text-[11px] font-medium text-app-ink hover:border-app-accent-border whitespace-nowrap shrink-0"
-                      >
-                        {copiedUrlKey === item.key ? (
-                          <>
-                            <Check className="h-3 w-3 text-app-accent" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3 text-app-muted" />
-                            Copy
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  ))}
-                </div>
               </div>
             </div>
           )}

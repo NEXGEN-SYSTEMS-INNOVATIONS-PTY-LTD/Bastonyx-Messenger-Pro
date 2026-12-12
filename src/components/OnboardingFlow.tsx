@@ -8,9 +8,9 @@ import {
   KeyRound,
   Mail,
   Phone,
-  ShieldCheck,
   X,
 } from 'lucide-react';
+import { BRAND_LOGO_URL } from '../lib/brand';
 import {
   COUNTRY_CODES,
   computeTotpCode,
@@ -371,7 +371,11 @@ export default function OnboardingFlow({
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-app-border bg-app-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-app-border px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <ShieldCheck className="h-5 w-5 text-app-accent" />
+            <img
+              src={BRAND_LOGO_URL}
+              alt="Bastonyx Messenger"
+              className="h-8 w-8 shrink-0 rounded-lg border border-app-accent-border/70 object-cover"
+            />
             <h2 id="onboarding-title" className="text-base font-semibold text-app-ink">
               {existingAccount ? 'Biometric, Passkey & Identity Login' : 'Bastonyx Login & Identity'}
             </h2>
