@@ -20,7 +20,7 @@ This checklist walks through turning the production-ready Bastonyx Messenger PWA
      - Collection group `packets` -> TTL field: `expireAt`
      - Collection group `callSignals` -> TTL field: `expireAt`
 3. **Google Cloud OAuth Consent Screen**:
-   - In Google Cloud Console (`aproxy88`) -> **Google Auth Platform -> Branding & Audience**:
+   - In Google Cloud Console (`bastonyx-messenger`) -> **Google Auth Platform -> Branding & Audience**:
      - Set **App Homepage**: `https://app.yourdomain.com`
      - Set **Privacy Policy URL**: `https://app.yourdomain.com/privacy-policy.html`
      - Set **Terms of Service URL**: `https://app.yourdomain.com/terms.html`

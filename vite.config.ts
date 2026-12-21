@@ -117,7 +117,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // Avoid @vite-plugin-pwa calling import.meta.hot.send() when Vite HMR is disabled/unavailable.
+          // Production builds still emit the full service worker, Workbox cache, and web manifest.
+          enabled: false,
           type: 'module',
         },
       }),

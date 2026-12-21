@@ -1,12 +1,12 @@
 {
-  "projectId": "aproxy88",
-  "appId": "1:298636765051:web:b16df725c5785812147fde",
-  "apiKey": "AIzaSyBmBpzgJ-GxwE0vrpv-4EbWwq-_JndzOT8",
-  "authDomain": "aproxy88.firebaseapp.com",
+  "projectId": "bastonyx-messenger",
+  "appId": "1:170772167283:web:771c03464c47a95d554806",
+  "apiKey": "AIzaSyANS0d01SN7gWwDlyybE1CPJ6D8IGRL5UA",
+  "authDomain": "bastonyx-messenger.firebaseapp.com",
   "firestoreDatabaseId": "ai-studio-bastonyxmessenge-79104c8d-e3ed-4f5c-bdb9-77406430de74",
-  "storageBucket": "aproxy88.firebasestorage.app",
-  "messagingSenderId": "298636765051",
+  "storageBucket": "bastonyx-messenger.firebasestorage.app",
+  "messagingSenderId": "170772167283",
   "measurementId": "",
-  "oAuthClientId": "298636765051-0qkqusnqs9ps6ear3cm3420jq5s53jec.apps.googleusercontent.com",
+  "oAuthClientId": "170772167283-rqnvh62irnm811aij7q4gpnsi8hsgnbr.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

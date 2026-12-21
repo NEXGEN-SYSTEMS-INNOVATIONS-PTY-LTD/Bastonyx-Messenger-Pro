@@ -17,6 +17,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import AuthPage, { type AuthPageInitialMode } from './components/AuthPage';
 import BackupView from './components/BackupView';
 import ContactsView from './components/ContactsView';
 import FilesView from './components/FilesView';
@@ -26,7 +27,6 @@ import ImportView from './components/ImportView';
 import LockScreen from './components/LockScreen';
 import OfflineIndicator from './components/OfflineIndicator';
 import OnboardingFlow from './components/OnboardingFlow';
-import PWAInstallButton from './components/PWAInstallButton';
 import SplashSequence from './components/SplashSequence';
 import ThemesView from './components/ThemesView';
 import TranscriptsView from './components/TranscriptsView';
@@ -44,6 +44,12 @@ import {
   type LocalAccountRecord,
 } from './lib/autonomousShield';
 import { BRAND_LOGO_URL } from './lib/brand';
+import {
+  loadDisplayDensityPreference,
+  saveDisplayDensityPreference,
+  useAdaptiveDisplay,
+  type DisplayDensityMode,
+} from './hooks/useAdaptiveDisplay';
 import type { DecryptedBackupData } from './lib/backupCrypto';
 import {
   initDriveAuth,
@@ -118,10 +124,18 @@ function getInitialViewFromUrl(): ActiveView {
   return 'transcripts';
 }
 
-function getInitialSurfaceMode(): 'splash' | 'website' | 'app' {
+type SurfaceMode = 'splash' | 'auth' | 'website' | 'app';
+
+function getInitialSurfaceMode(): SurfaceMode {
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('app') === '1' || (params.get('view') && VALID_VIEWS.has(params.get('view') as ActiveView))) {
+    if (params.get('page') === 'home' || params.get('page') === 'website') {
+      return 'website';
+    }
+    if (
+      params.get('app') === '1' ||
+      (params.get('view') && VALID_VIEWS.has(params.get('view') as ActiveView))
+    ) {
       return 'app';
     }
   } catch {
@@ -131,9 +145,8 @@ function getInitialSurfaceMode(): 'splash' | 'website' | 'app' {
 }
 
 export default function App() {
-  const [surfaceMode, setSurfaceMode] = useState<'splash' | 'website' | 'app'>(() =>
-    getInitialSurfaceMode()
-  );
+  const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>(() => getInitialSurfaceMode());
+  const [authInitialMode, setAuthInitialMode] = useState<AuthPageInitialMode>('signup');
   const [splashRunKey, setSplashRunKey] = useState(0);
   const [activeView, setActiveView] = useState<ActiveView>(() => getInitialViewFromUrl());
   const [threads, setThreads] = useState<ConversationThread[]>([]);
@@ -148,6 +161,10 @@ export default function App() {
   const [themeColors, setThemeColors] = useState<AppThemeColors>(DEFAULT_THEME_PRESET.colors);
   const [activePresetId, setActivePresetId] = useState<string | null>(DEFAULT_THEME_PRESET.id);
   const [fontPref, setFontPref] = useState<FontPreference>(() => loadFontPreference());
+  const [densityMode, setDensityMode] = useState<DisplayDensityMode>(() =>
+    loadDisplayDensityPreference()
+  );
+  const display = useAdaptiveDisplay(densityMode);
 
   const [account, setAccount] = useState<LocalAccountRecord | null>(() => loadLocalAccount());
   const [isLocked, setIsLocked] = useState<boolean>(() => {
@@ -160,6 +177,18 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [privacyBlurEnabled, setPrivacyBlurEnabled] = useState(true);
   const [isBlurred, setIsBlurred] = useState(false);
+
+  // Auto-dismiss mobile drawer when viewport expands to tablet/desktop
+  useEffect(() => {
+    if (display.width >= 768 && mobileMenuOpen) {
+      setMobileMenuOpen(false);
+    }
+  }, [display.width, mobileMenuOpen]);
+
+  const handleUpdateDensity = useCallback((mode: DisplayDensityMode) => {
+    setDensityMode(mode);
+    saveDisplayDensityPreference(mode);
+  }, []);
 
   // Firebase Auth & In-Memory Google Drive Access Token
   const [googleUser, setGoogleUser] = useState<User | null>(null);
@@ -1200,30 +1229,91 @@ export default function App() {
 
   const activeViewLabel = NAV_ITEMS.find((n) => n.id === activeView)?.label ?? 'Chats';
 
+  const utilityControls = (
+    <div className="space-y-2 border-t border-app-border p-3">
+      <button
+        type="button"
+        onClick={() => {
+          setSurfaceMode('website');
+          setMobileMenuOpen(false);
+        }}
+        className="flex w-full items-center gap-2 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-left text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border"
+      >
+        <Globe className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+        <span className="truncate">Website &amp; Downloads</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setShowHelpModal(true);
+          setMobileMenuOpen(false);
+        }}
+        className="flex w-full items-center justify-between rounded-lg border border-app-border bg-app-bg px-3 py-2 text-left text-xs transition-colors hover:border-app-accent-border"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 font-medium text-app-ink">
+            <Shield className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+            <span className="truncate">Privacy Shield</span>
+          </div>
+          <div className="mt-0.5 truncate font-mono text-[11px] text-app-muted tabular-nums">
+            {shield.exitNode} · {shield.maskedIp}
+          </div>
+        </div>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setShowOnboarding(true);
+          setMobileMenuOpen(false);
+        }}
+        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-app-muted transition-colors hover:bg-app-subtle hover:text-app-ink"
+      >
+        {getEnrolledLoginCredentials(account).length > 0 ? (
+          <Fingerprint className="h-4 w-4 shrink-0 text-app-accent" />
+        ) : (
+          <UserCheck className="h-4 w-4 shrink-0 text-app-accent" />
+        )}
+        <div className="min-w-0">
+          <div className="truncate font-medium text-app-ink">{currentUserName}</div>
+          <div className="truncate text-[11px] text-app-muted">
+            {account
+              ? `${account.identifier}${getEnrolledLoginCredentials(account).length > 0 ? ' · Passkey' : ''}${account.twoFaEnabled ? ' · 2FA' : ''}`
+              : 'Account & Security'}
+          </div>
+        </div>
+      </button>
+    </div>
+  );
+
+  const sidebarHeader = (
+    <div className="flex h-14 items-center justify-between border-b border-app-border px-5">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <img
+          src={BRAND_LOGO_URL}
+          alt="Bastonyx Messenger"
+          className="h-7 w-7 shrink-0 rounded-md border border-app-accent-border/60 object-cover"
+        />
+        <span className="truncate font-display text-base font-bold tracking-tight text-app-ink">
+          Bastonyx
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => setMobileMenuOpen(false)}
+        className="flex h-8 w-8 items-center justify-center rounded-lg text-app-muted hover:bg-app-subtle hover:text-app-ink md:hidden"
+        aria-label="Close navigation menu"
+      >
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   const sidebarContent = (
     <>
       <div>
-        <div className="flex h-14 items-center justify-between border-b border-app-border px-5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src={BRAND_LOGO_URL}
-              alt="Bastonyx Messenger"
-              className="h-7 w-7 shrink-0 rounded-md border border-app-accent-border/60 object-cover"
-            />
-            <span className="truncate font-display text-base font-bold tracking-tight text-app-ink">
-              Bastonyx
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-app-muted hover:bg-app-subtle hover:text-app-ink md:hidden"
-            aria-label="Close navigation menu"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
+        {sidebarHeader}
         <nav className="space-y-1 p-3" aria-label="Workspace sections">
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
             const active = activeView === id;
@@ -1248,65 +1338,7 @@ export default function App() {
           })}
         </nav>
       </div>
-
-      {/* Bottom Identity, PWA Install, Website & Privacy Shield Controls */}
-      <div className="space-y-2 border-t border-app-border p-3">
-        <PWAInstallButton />
-
-        <button
-          type="button"
-          onClick={() => {
-            setSurfaceMode('website');
-            setMobileMenuOpen(false);
-          }}
-          className="flex w-full items-center gap-2 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-left text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border"
-        >
-          <Globe className="h-3.5 w-3.5 shrink-0 text-app-accent" />
-          <span className="truncate">Bastonyx Website &amp; Downloads</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setShowHelpModal(true);
-            setMobileMenuOpen(false);
-          }}
-          className="flex w-full items-center justify-between rounded-lg border border-app-border bg-app-bg px-3 py-2 text-left text-xs transition-colors hover:border-app-accent-border"
-        >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 font-medium text-app-ink">
-              <Shield className="h-3.5 w-3.5 shrink-0 text-app-accent" />
-              <span className="truncate">Privacy Shield</span>
-            </div>
-            <div className="mt-0.5 truncate font-mono text-[11px] text-app-muted tabular-nums">
-              {shield.exitNode} · {shield.maskedIp}
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setShowOnboarding(true);
-            setMobileMenuOpen(false);
-          }}
-          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-app-muted transition-colors hover:bg-app-subtle hover:text-app-ink"
-        >
-          {getEnrolledLoginCredentials(account).length > 0 ? (
-            <Fingerprint className="h-4 w-4 shrink-0 text-app-accent" />
-          ) : (
-            <UserCheck className="h-4 w-4 shrink-0 text-app-accent" />
-          )}
-          <div className="min-w-0">
-            <div className="truncate font-medium text-app-ink">{currentUserName}</div>
-            <div className="truncate text-[11px] text-app-muted">
-              {account
-                ? `${account.identifier}${getEnrolledLoginCredentials(account).length > 0 ? ' · Passkey' : ''}${account.twoFaEnabled ? ' · 2FA' : ''}`
-                : 'Biometric / Passkey login'}
-            </div>
-          </div>
-        </button>
-      </div>
+      {utilityControls}
     </>
   );
 
@@ -1314,7 +1346,50 @@ export default function App() {
     return (
       <SplashSequence
         key={splashRunKey}
-        onComplete={() => setSurfaceMode('website')}
+        onComplete={() => {
+          setAuthInitialMode(account ? 'login' : 'signup');
+          setSurfaceMode('auth');
+        }}
+      />
+    );
+  }
+
+  if (surfaceMode === 'auth') {
+    return (
+      <AuthPage
+        existingAccount={account}
+        initialMode={authInitialMode}
+        onAuthSuccess={(record) => {
+          setAccount(record);
+          setIsLocked(false);
+          setSurfaceMode('app');
+          notify('success', `Welcome, ${record.displayName}`);
+        }}
+        onGoogleSignIn={async () => {
+          try {
+            const { user, accessToken } = await signInWithGoogleWorkspace();
+            setGoogleUser(user);
+            setDriveAccessToken(accessToken);
+            setIsLocked(false);
+            setSurfaceMode('app');
+            notify(
+              'success',
+              'Signed in with Google',
+              `Welcome, ${user.displayName ?? user.email ?? 'Google Account'}.`
+            );
+            return true;
+          } catch {
+            return false;
+          }
+        }}
+        onExploreWebsite={(scrollToDownload) => {
+          setSurfaceMode('website');
+          if (scrollToDownload) {
+            window.setTimeout(() => {
+              document.getElementById('download')?.scrollIntoView({ behavior: 'smooth' });
+            }, 80);
+          }
+        }}
       />
     );
   }
@@ -1322,12 +1397,13 @@ export default function App() {
   if (surfaceMode === 'website') {
     return (
       <WebsiteHome
-        onLaunchApp={() => setSurfaceMode('app')}
+        onLaunchApp={() => {
+          setAuthInitialMode(account ? 'login' : 'signup');
+          setSurfaceMode('auth');
+        }}
         onOpenPasskeyLogin={() => {
-          setSurfaceMode('app');
-          if (!isLocked) {
-            setShowOnboarding(true);
-          }
+          setAuthInitialMode('signup');
+          setSurfaceMode('auth');
         }}
         onReplayIntro={() => {
           setSplashRunKey((k) => k + 1);
@@ -1338,35 +1414,37 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-app-bg text-app-ink">
-      {/* Desktop Left Workspace Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-app-border bg-app-surface md:flex">
+    <div className="h-app-viewport flex w-full overflow-hidden bg-app-bg text-app-ink">
+      {/* Desktop & Tablet Left Workspace Sidebar (width auto-scaled to display) */}
+      <aside className="pt-safe pb-safe hidden w-[var(--app-sidebar-w,15rem)] shrink-0 flex-col justify-between border-r border-app-border bg-app-surface md:flex">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Slide-Over Navigation Drawer */}
+      {/* Mobile Slide-Over Menu (secondary controls only; primary tabs live in bottom bar) */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 flex md:hidden">
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 flex w-68 max-w-[82vw] flex-col justify-between border-r border-app-border bg-app-surface shadow-2xl">
-            {sidebarContent}
+          <aside className="pt-safe pb-safe relative z-10 flex w-72 max-w-[82vw] flex-col justify-between border-r border-app-border bg-app-surface shadow-2xl">
+            {sidebarHeader}
+            <div className="flex-1" />
+            {utilityControls}
           </aside>
         </div>
       )}
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Header Bar (3-zone contract) */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-app-border bg-app-surface px-4 md:px-6">
-          <div className="flex min-w-0 items-center gap-2 text-sm">
+        {/* Top Header Bar — clean single heading + contextual actions */}
+        <header className="pt-safe px-safe flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-app-border bg-app-surface px-3.5 md:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 text-sm">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-app-border bg-app-bg text-app-ink hover:border-app-accent-border md:hidden"
-              aria-label="Open workspace menu"
+              aria-label="Open account and privacy menu"
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -1375,23 +1453,7 @@ export default function App() {
               alt=""
               className="h-6 w-6 shrink-0 rounded-md border border-app-accent-border/50 object-cover md:hidden"
             />
-            <span className="font-semibold text-app-ink whitespace-nowrap shrink-0">
-              Bastonyx
-            </span>
-            <span className="text-app-muted" aria-hidden="true">
-              /
-            </span>
-            <span className="truncate text-app-muted">{activeViewLabel}</span>
-          </div>
-
-          <div className="hidden items-center gap-3 text-xs text-app-muted lg:flex">
-            <span className="whitespace-nowrap">
-              {googleUser ? 'Cloud Relay + RAM Vault' : 'Memory-only vault'}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono whitespace-nowrap tabular-nums">
-              {threads.length} chats / {attachments.length} files
-            </span>
+            <span className="truncate font-semibold text-app-ink">{activeViewLabel}</span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -1405,37 +1467,26 @@ export default function App() {
               <span className="hidden sm:inline">Search</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleLockWorkspace}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
-              title={
-                account
-                  ? 'Lock workspace (Biometric / Passkey / Passphrase)'
-                  : 'Sign in with Biometric / Passkey'
-              }
-            >
-              {account ? (
-                <>
-                  <Lock className="h-3.5 w-3.5 text-app-accent" />
-                  <span className="hidden sm:inline">Lock</span>
-                </>
-              ) : (
-                <>
-                  <Fingerprint className="h-3.5 w-3.5 text-app-accent" />
-                  <span className="hidden sm:inline">Passkey Login</span>
-                </>
-              )}
-            </button>
+            {account && (
+              <button
+                type="button"
+                onClick={handleLockWorkspace}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
+                title="Lock workspace (Biometric / Passkey / Passphrase)"
+              >
+                <Lock className="h-3.5 w-3.5 text-app-accent" />
+                <span className="hidden sm:inline">Lock</span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={handleWipeSession}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3 text-xs font-medium text-app-ink transition-colors hover:border-red-500/50 hover:text-red-400 whitespace-nowrap shrink-0"
-              title="Wipe all in-RAM threads, keys, and blobs"
+              title="Clear all active messages, keys, and attachments from this session"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Wipe RAM</span>
+              <span className="hidden sm:inline">Clear Session</span>
             </button>
           </div>
         </header>
@@ -1508,35 +1559,39 @@ export default function App() {
               themeColors={themeColors}
               activePresetId={activePresetId}
               fontPref={fontPref}
+              display={display}
               onApplyPreset={handleApplyPreset}
               onUpdateColors={handleUpdateColors}
               onUpdateFont={handleUpdateFont}
+              onUpdateDensity={handleUpdateDensity}
             />
           )}
         </main>
 
-        {/* Compact Mobile Bottom Tab Bar (< md) */}
-        <nav
-          className="grid h-14 shrink-0 grid-cols-6 border-t border-app-border bg-app-surface md:hidden"
-          aria-label="Mobile workspace navigation"
-        >
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-            const active = activeView === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveView(id)}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                  active ? 'text-app-accent' : 'text-app-muted hover:text-app-ink'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Compact Mobile Bottom Tab Bar (< md, auto-hides when soft keyboard is open or in short landscape) */}
+        {!display.keyboardOpen && !display.isShortLandscape && (
+          <nav
+            className="pb-safe px-safe grid min-h-14 shrink-0 grid-cols-6 border-t border-app-border bg-app-surface md:hidden"
+            aria-label="Mobile workspace navigation"
+          >
+            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              const active = activeView === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveView(id)}
+                  className={`flex min-h-12 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-medium transition-colors ${
+                    active ? 'text-app-accent' : 'text-app-muted hover:text-app-ink'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="max-w-full truncate px-0.5">{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </div>
 
       {/* Passphrase + 2FA Lock Screen */}
