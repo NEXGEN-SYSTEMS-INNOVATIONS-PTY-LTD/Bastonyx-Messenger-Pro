@@ -6,6 +6,7 @@ def keystorePath = System.getenv("BASTONYX_KEYSTORE_PATH") ?: ""
 def keystorePass = System.getenv("BASTONYX_KEYSTORE_PASS") ?: ""
 def keyAliasName = System.getenv("BASTONYX_KEY_ALIAS") ?: "bastonyx-release"
 def keyAliasPass = System.getenv("BASTONYX_KEY_PASS") ?: keystorePass
+def allowDebugSigning = (System.getenv("BASTONYX_ALLOW_DEBUG_SIGNING") ?: "false").toBoolean()
 
 android {
     namespace 'com.bastonyx.messenger'
@@ -37,7 +38,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (keystorePath && file(keystorePath).exists()) {
                 signingConfig signingConfigs.release
-            } else {
+            } else if (allowDebugSigning) {
                 signingConfig signingConfigs.debug
             }
         }

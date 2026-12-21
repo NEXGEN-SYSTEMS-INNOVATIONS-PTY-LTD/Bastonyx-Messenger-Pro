@@ -15,7 +15,9 @@ yarn-error.log*
 
 # Build Outputs
 dist/
+dist-android/
 dev-dist/
+release/
 android/.gradle/
 android/app/build/
 android/build/

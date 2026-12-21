@@ -5,13 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 3000 --host 0.0.0.0",
-    "build": "vite build",
+    "build": "npm run build:web",
+    "build:web": "vite build --mode production && node scripts/verify-web-build.mjs",
+    "build:app": "vite build --mode android && node scripts/sync-android-assets.mjs",
     "preview": "vite preview --port 3000 --host 0.0.0.0",
     "lint": "tsc --noEmit",
     "audit:rules": "eslint firestore.rules",
-    "prepare:playstore": "node scripts/prepare-play-store.mjs",
-    "package:playstore": "node scripts/package-play-release.mjs",
-    "deploy:firebase": "npm run build && firebase deploy"
+    "deploy:web": "npm run build:web && firebase deploy"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

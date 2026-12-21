@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import heroVaultImg from '../assets/images/hero_bastonyx_vault_1796997613808.jpg';
 import { BRAND_LOGO_URL } from '../lib/brand';
+import { IS_ANDROID_APP_BUILD } from '../lib/buildTarget';
 import {
   computeTotpCode,
   evaluatePassphrase,
@@ -755,14 +756,20 @@ export default function AuthPage({
 
               {/* Subtle Utility Row */}
               <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-app-border pt-4 text-xs text-app-muted">
-                <button
-                  type="button"
-                  onClick={() => onExploreWebsite(true)}
-                  className="inline-flex items-center gap-1.5 font-medium text-app-ink transition-colors hover:text-app-accent"
-                >
-                  <Smartphone className="h-3.5 w-3.5 text-app-accent" />
-                  <span>Download Android App</span>
-                </button>
+                {!IS_ANDROID_APP_BUILD ? (
+                  <button
+                    type="button"
+                    onClick={() => onExploreWebsite(true)}
+                    className="inline-flex items-center gap-1.5 font-medium text-app-ink transition-colors hover:text-app-accent"
+                  >
+                    <Smartphone className="h-3.5 w-3.5 text-app-accent" />
+                    <span>Install on Mobile</span>
+                  </button>
+                ) : (
+                  <span className="font-mono text-[11px] text-app-muted">
+                    Bastonyx Android App
+                  </span>
+                )}
                 <div className="flex items-center gap-2.5">
                   <a href="/privacy-policy.html" className="hover:text-app-ink">
                     Privacy

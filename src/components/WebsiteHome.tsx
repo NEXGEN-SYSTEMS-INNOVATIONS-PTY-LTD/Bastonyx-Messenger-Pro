@@ -15,6 +15,7 @@ import {
 import heroVaultImg from '../assets/images/hero_bastonyx_vault_1796997613808.jpg';
 import cryptoKeyImg from '../assets/images/feature_bastonyx_crypto_1796997614130.jpg';
 import { BRAND_LOGO_URL } from '../lib/brand';
+import { ANDROID_APK_SHA256, ANDROID_APK_URL } from '../lib/buildTarget';
 import PWAInstallButton from './PWAInstallButton';
 
 interface WebsiteHomeProps {
@@ -22,8 +23,6 @@ interface WebsiteHomeProps {
   onReplayIntro: () => void;
   onOpenPasskeyLogin: () => void;
 }
-
-const APK_SHA256 = '0fd327cb06d0807251a4dc9c1717af4385b94858f48c1da9ea63488b564d0827';
 
 const ANDROID_INSTALL_STEPS = [
   {
@@ -67,8 +66,9 @@ export default function WebsiteHome({
   const [contactSubmitted, setContactSubmitted] = useState(false);
 
   const handleCopySha = async () => {
+    if (!ANDROID_APK_SHA256) return;
     try {
-      await navigator.clipboard.writeText(APK_SHA256);
+      await navigator.clipboard.writeText(ANDROID_APK_SHA256);
       setCopiedSha(true);
       window.setTimeout(() => setCopiedSha(false), 2000);
     } catch {
@@ -353,7 +353,7 @@ export default function WebsiteHome({
             </div>
 
             <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-12">
-              {/* Single Direct Android APK Download */}
+              {/* Dedicated Android App Card (decoupled from Web build) */}
               <div className="flex flex-col justify-between rounded-xl border border-app-border bg-app-surface p-6 lg:col-span-7">
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -362,25 +362,43 @@ export default function WebsiteHome({
                       <span>Android App</span>
                     </div>
                     <span className="font-mono text-xs text-app-muted tabular-nums">
-                      v2.0.0 · 6.0 MB · Android 6.0+
+                      v2.0.0 · Android 6.0+
                     </span>
                   </div>
 
                   <p className="mt-2.5 text-sm leading-relaxed text-app-muted">
-                    Dedicated standalone Android package with fingerprint unlock, encrypted voice
-                    notes, and full-screen messaging.
+                    Dedicated standalone Android package with biometric unlock, encrypted voice
+                    notes, and full-screen messaging—built and signed independently from the web
+                    app.
                   </p>
 
-                  <div className="mt-5">
-                    <a
-                      href="/downloads/Bastonyx-Messenger-v2.0.0.apk"
-                      download="Bastonyx-Messenger-v2.0.0.apk"
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-app-btn px-5 py-3 text-sm font-semibold text-app-btn-fg transition-opacity hover:opacity-90 sm:w-auto whitespace-nowrap"
-                    >
-                      <Download className="h-4 w-4 shrink-0" />
-                      <span>Download Android APK (6.0 MB)</span>
-                    </a>
-                  </div>
+                  {ANDROID_APK_URL ? (
+                    <div className="mt-5">
+                      <a
+                        href={ANDROID_APK_URL}
+                        rel="noopener noreferrer"
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-app-btn px-5 py-3 text-sm font-semibold text-app-btn-fg transition-opacity hover:opacity-90 sm:w-auto whitespace-nowrap"
+                      >
+                        <Download className="h-4 w-4 shrink-0" />
+                        <span>Download Signed Android APK</span>
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="mt-5 flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={onLaunchApp}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-app-btn px-5 py-3 text-sm font-semibold text-app-btn-fg transition-opacity hover:opacity-90 sm:w-auto whitespace-nowrap"
+                      >
+                        <Smartphone className="h-4 w-4 shrink-0" />
+                        <span>Launch on Android Now</span>
+                        <ArrowRight className="h-4 w-4 shrink-0" />
+                      </button>
+                      <span className="text-xs text-app-muted">
+                        Install instantly via Chrome or wait for the signed Android release link.
+                      </span>
+                    </div>
+                  )}
 
                   <div className="mt-6 grid grid-cols-1 gap-4 border-t border-app-border pt-5 sm:grid-cols-3">
                     {ANDROID_INSTALL_STEPS.map((item) => (
@@ -395,28 +413,30 @@ export default function WebsiteHome({
                   </div>
                 </div>
 
-                <div className="mt-6 flex items-center justify-between gap-3 border-t border-app-border pt-4">
-                  <div className="min-w-0 truncate font-mono text-[11px] text-app-muted tabular-nums">
-                    <span className="text-app-ink">SHA-256:</span> {APK_SHA256}
+                {ANDROID_APK_URL && ANDROID_APK_SHA256 && (
+                  <div className="mt-6 flex items-center justify-between gap-3 border-t border-app-border pt-4">
+                    <div className="min-w-0 truncate font-mono text-[11px] text-app-muted tabular-nums">
+                      <span className="text-app-ink">SHA-256:</span> {ANDROID_APK_SHA256}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySha()}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-[11px] font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
+                    >
+                      {copiedSha ? (
+                        <>
+                          <Check className="h-3 w-3 text-app-accent" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3 text-app-muted" />
+                          <span>Copy Hash</span>
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopySha()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-[11px] font-medium text-app-ink transition-colors hover:border-app-accent-border whitespace-nowrap shrink-0"
-                  >
-                    {copiedSha ? (
-                      <>
-                        <Check className="h-3 w-3 text-app-accent" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3 text-app-muted" />
-                        <span>Copy Hash</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                )}
               </div>
 
               {/* Web / iPhone / Desktop PWA Install */}

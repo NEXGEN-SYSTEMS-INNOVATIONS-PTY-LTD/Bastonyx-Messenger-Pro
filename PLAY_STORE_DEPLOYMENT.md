@@ -1,12 +1,19 @@
-# Bastonyx Messenger — Google Play Store & Production Deployment Guide
+# Bastonyx Messenger — Web Hosting & Google Play Deployment Guide
 
-This checklist walks through turning the production-ready Bastonyx Messenger PWA into a verified, signed **Android App Bundle (`.aab`)** for Google Play Store publication.
+Bastonyx Messenger separates its **Web PWA Build** (`npm run build:web` → `dist/`) from its **Android WebView App Build** (`npm run build:app` → `dist-android/` → `android/app/src/main/assets/`).
 
 ---
 
-## 1. Host on a Custom Production HTTPS Domain
-1. Deploy the built `dist/` bundle (`npm run build`) to your production HTTPS host (e.g., Firebase Hosting, Cloudflare Pages, or Cloud Run) at `https://app.yourdomain.com`.
-2. Verify the following public static URLs return HTTP `200` without authentication:
+## 1. Deploy the Web Build (PWA)
+1. Build and verify the isolated web bundle:
+   ```bash
+   npm run build:web
+   ```
+2. Deploy `dist/`, Firestore rules, and indexes to Firebase Hosting (`bastonyx-messenger`):
+   ```bash
+   npm run deploy:web
+   ```
+3. Confirm the public legal URLs return HTTP `200` without authentication:
    - `https://app.yourdomain.com/manifest.webmanifest`
    - `https://app.yourdomain.com/privacy-policy.html`
    - `https://app.yourdomain.com/delete-account.html`
@@ -28,46 +35,42 @@ This checklist walks through turning the production-ready Bastonyx Messenger PWA
      - Publish the OAuth consent screen from **Testing** to **In Production** (confirming `https://www.googleapis.com/auth/drive.file` least-privilege scope).
 
 ## 3. Configure WebRTC TURN Server (Recommended for 4G/5G Mobile Calls)
-Set these environment variables in your production hosting build environment (see `.env.example`):
+Set these environment variables in your production build environment (see `.env.example`):
 ```bash
 VITE_TURN_URLS=turns:turn.yourdomain.com:5349?transport=tcp,turn:turn.yourdomain.com:3478?transport=udp
 VITE_TURN_USERNAME=<turn-username>
 VITE_TURN_CREDENTIAL=<turn-credential>
 ```
 
-## 4. Package as Signed Android App Bundle (`.aab`) via Bubblewrap (TWA)
-```bash
-# 1. Install Google's official TWA CLI
-npm install -g @bubblewrap/cli
+## 4. Build the Separate Android WebView App (`.aab` & `.apk`)
+1. Sync fresh Android assets (disables PWA service workers inside the WebView container and wipes predated files):
+   ```bash
+   npm run build:app
+   ```
+2. Compile signed release artifacts locally with Gradle (JDK 17 + Android SDK 35) or automatically via GitHub Actions (**Build Android App (APK & AAB)**):
+   ```bash
+   cd android
+   export BASTONYX_KEYSTORE_PATH="$(pwd)/bastonyx-upload.jks"
+   export BASTONYX_KEYSTORE_PASS="your-keystore-password"
+   export BASTONYX_KEY_ALIAS="bastonyx-upload"
+   export BASTONYX_KEY_PASS="your-key-password"
+   gradle assembleRelease bundleRelease
+   ```
+3. Upload `android/app/build/outputs/bundle/release/app-release.aab` to **Google Play Console -> Testing -> Closed testing** (personal Play accounts require 14 days with >= 12 opted-in testers before production promotion).
+4. Optional: After publishing a signed `.apk` on GitHub Releases, set `VITE_ANDROID_APK_URL` and `VITE_ANDROID_APK_SHA256` in your web deployment environment variables so the website's Download section links straight to the verified release.
 
-# 2. Copy twa-manifest.template.json -> twa-manifest.json and replace "app.bastonyx.example" with your domain
-cp twa-manifest.template.json twa-manifest.json
-
-# 3. Initialize & build the signed Android App Bundle (.aab)
-bubblewrap update
-bubblewrap build
-```
-Bubblewrap outputs `app-release-bundle.aab` plus your upload keystore (`android.keystore`).
-
-## 5. Verify Digital Asset Links (Remove Chrome Address Bar)
-1. Upload `app-release-bundle.aab` to **Google Play Console -> Testing -> Closed testing** (Personal accounts require 14 days with >= 12 opted-in testers before production promotion).
-2. In Play Console -> **Setup -> App signing**, copy the **App signing key certificate SHA-256 fingerprint**.
-3. Paste that SHA-256 fingerprint into `public/.well-known/assetlinks.json` (replacing `REPLACE_WITH_PLAY_APP_SIGNING_SHA256_CERT_FINGERPRINT`) and redeploy your web app.
-4. Confirm verification with Google's Statement List Tester:
-   `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://app.yourdomain.com&relation=delegate_permission/common.handle_all_urls`
-
-## 6. Google Play Console Data Safety & Policy Form Reference
+## 5. Google Play Console Data Safety & Policy Form Reference
 - **Privacy Policy URL**: `https://app.yourdomain.com/privacy-policy.html`
 - **Account Deletion URL**: `https://app.yourdomain.com/delete-account.html`
 - **Data Encrypted in Transit**: Yes (HTTPS + WebRTC DTLS-SRTP + client-side AES-256-GCM / ECDH P-384)
-- **Users Can Request Data Deletion**: Yes (in-app Privacy Shield -> Account & Data -> Delete Cloud Account & Data)
+- **Users Can Request Data Deletion**: Yes (in-app Account & Security -> Delete Cloud Account & Data)
 - **Data Shared with Third Parties for Ads/Tracking**: No
-- **Permissions Declared**: `RECORD_AUDIO` (voice notes & calls), `CAMERA` (optional video calls)
+- **Permissions Declared**: `RECORD_AUDIO` (voice notes & calls), `CAMERA` (optional video calls), `USE_BIOMETRIC` (hardware unlock)
 
-## 7. Estimated Production Costs (AUD)
+## 6. Estimated Production Costs (AUD)
 | Item | Estimated Cost (AUD) | Notes |
 | :--- | :--- | :--- |
 | Google Play Console Developer Account | ~A$38–$40 (one-time) | US$25 Google registration fee |
-| Custom Domain (`.com` / `.com.au`) | ~A$18–$25 / year | Required for TWA Asset Links & OAuth |
+| Custom Domain (`.com` / `.com.au`) | ~A$18–$25 / year | Production HTTPS domain & OAuth branding |
 | Web Hosting & Firebase (Spark/Free tier) | A$0 / month | Free daily quotas; Blaze pay-as-you-go ~A$15–$45/mo at scale |
 | Managed TURN Relay (or small `coturn` VPS) | ~A$10–$45 / month | Ensures 4G/5G symmetric NAT video/voice reliability |
