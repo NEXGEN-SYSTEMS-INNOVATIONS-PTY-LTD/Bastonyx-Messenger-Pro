@@ -55,9 +55,12 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Decode Android upload keystore (release signing)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/bastonyx-upload.jks
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/bastonyx-upload.jks
+          fi
 
       - name: Compile Android APK and Google Play AAB
         working-directory: android
