@@ -75,7 +75,7 @@ export default function SplashSequence({ onComplete }: SplashSequenceProps) {
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-app-bg text-app-ink transition-opacity duration-300 ${
+      className={`h-app-viewport pt-safe pb-safe px-safe fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-app-bg text-app-ink transition-opacity duration-300 ${
         stage === 'exiting' ? 'opacity-0' : 'opacity-100'
       }`}
       role="region"
@@ -93,22 +93,26 @@ export default function SplashSequence({ onComplete }: SplashSequenceProps) {
 
       {stage === 'loading' ? (
         <div className="relative z-10 flex w-full max-w-md flex-col items-center px-6">
-          <div className="mb-8 flex flex-col items-center gap-4">
+          <div className="mb-6 flex flex-col items-center gap-3.5 sm:mb-8 sm:gap-4">
             <img
               src={BRAND_LOGO_URL}
               alt="Bastonyx Messenger"
-              className="h-24 w-24 rounded-2xl border border-app-accent-border/70 object-cover shadow-[0_0_28px_rgba(56,189,248,0.22)]"
+              className="rounded-2xl border border-app-accent-border/70 object-cover shadow-[0_0_28px_rgba(56,189,248,0.22)]"
+              style={{
+                width: 'clamp(4.5rem, 16vmin, 6.5rem)',
+                height: 'clamp(4.5rem, 16vmin, 6.5rem)',
+              }}
             />
-            <span className="font-display text-2xl font-bold tracking-tight text-app-ink">
+            <span className="font-display text-xl font-bold tracking-tight text-app-ink sm:text-2xl">
               Bastonyx Messenger
             </span>
           </div>
 
           {/* Loading Progress Track */}
           <div className="w-full space-y-3">
-            <div className="flex items-center justify-between text-xs text-app-muted">
-              <span>{getLoadingCaption(progress)}</span>
-              <span className="font-mono font-semibold text-app-accent tabular-nums">
+            <div className="flex items-center justify-between gap-3 text-xs text-app-muted">
+              <span className="truncate">{getLoadingCaption(progress)}</span>
+              <span className="shrink-0 font-mono font-semibold text-app-accent tabular-nums">
                 {progress}%
               </span>
             </div>
@@ -134,8 +138,14 @@ export default function SplashSequence({ onComplete }: SplashSequenceProps) {
             logoVisible ? 'scale-100 opacity-100' : 'scale-95 opacity-0'
           }`}
         >
-          {/* Full-screen centered spinning main logo assembly */}
-          <div className="relative flex h-72 w-72 items-center justify-center sm:h-96 sm:w-96 md:h-[26rem] md:w-[26rem]">
+          {/* Full-screen centered spinning main logo assembly scaled to screen vmin */}
+          <div
+            className="relative flex items-center justify-center"
+            style={{
+              width: 'clamp(14rem, 56vmin, 26rem)',
+              height: 'clamp(14rem, 56vmin, 26rem)',
+            }}
+          >
             {/* Subtle outer orbital hairline ring */}
             <svg
               viewBox="0 0 400 400"
@@ -162,7 +172,13 @@ export default function SplashSequence({ onComplete }: SplashSequenceProps) {
             </svg>
 
             {/* Primary Bastonyx Messenger Main Logo spinning at a slow-to-moderate speed */}
-            <div className="animate-bastonyx-logo-spin relative h-56 w-56 overflow-hidden rounded-3xl border border-app-accent-border/80 bg-[#070b14] shadow-[0_0_48px_rgba(56,189,248,0.32)] sm:h-72 sm:w-72 md:h-80 md:w-80">
+            <div
+              className="animate-bastonyx-logo-spin relative overflow-hidden rounded-3xl border border-app-accent-border/80 bg-[#070b14] shadow-[0_0_48px_rgba(56,189,248,0.32)]"
+              style={{
+                width: 'clamp(10.5rem, 42vmin, 20rem)',
+                height: 'clamp(10.5rem, 42vmin, 20rem)',
+              }}
+            >
               <img
                 src={BRAND_LOGO_URL}
                 alt="Bastonyx Messenger Logo"
@@ -171,22 +187,26 @@ export default function SplashSequence({ onComplete }: SplashSequenceProps) {
             </div>
           </div>
 
-          <div className="mt-8 text-center">
-            <div className="font-display text-2xl font-bold tracking-tight text-app-ink sm:text-3xl">
+          <div className="mt-5 text-center sm:mt-7">
+            <div className="font-display text-xl font-bold tracking-tight text-app-ink sm:text-3xl">
               Bastonyx Messenger
             </div>
-            <p className="mt-1.5 text-xs text-app-muted">
+            <p className="mt-1 text-xs text-app-muted">
               Military Grade Encryption · Secure Anonymity
             </p>
           </div>
         </div>
       )}
 
-      {/* Subtle Skip Control */}
+      {/* Subtle Skip Control with safe-area offset */}
       <button
         type="button"
         onClick={onComplete}
-        className="fixed right-6 bottom-6 z-20 rounded-lg border border-app-border bg-app-surface px-3.5 py-2 text-xs font-medium text-app-muted transition-colors hover:border-app-accent-border hover:text-app-ink whitespace-nowrap"
+        className="fixed z-20 rounded-lg border border-app-border bg-app-surface px-3.5 py-2 text-xs font-medium text-app-muted transition-colors hover:border-app-accent-border hover:text-app-ink whitespace-nowrap"
+        style={{
+          right: 'calc(1.25rem + env(safe-area-inset-right, 0px))',
+          bottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))',
+        }}
       >
         Skip intro
       </button>

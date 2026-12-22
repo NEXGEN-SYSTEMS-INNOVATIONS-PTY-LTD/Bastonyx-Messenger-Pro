@@ -364,7 +364,7 @@ export default function TranscriptsView({
       <section
         className={`${
           mobileShowChat ? 'hidden md:flex' : 'flex'
-        } w-full shrink-0 flex-col border-r border-app-border bg-app-surface md:w-80 lg:w-88`}
+        } w-full shrink-0 flex-col border-r border-app-border bg-app-surface md:w-[var(--app-thread-list-w,20rem)]`}
       >
         <div className="border-b border-app-border p-4">
           <div className="flex items-center justify-between gap-2">

@@ -1,0 +1,58 @@
+name: Build Web App (PWA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'android/**'
+      - '.github/workflows/build-android.yml'
+      - '.github/workflows/cleanup-old-releases.yml'
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - 'android/**'
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: TypeScript type check
+        run: npm run lint
+
+      - name: Audit Firestore security rules
+        run: npm run audit:rules
+
+      - name: Build isolated Web PWA bundle
+        env:
+          VITE_ANDROID_APK_URL: ${{ vars.VITE_ANDROID_APK_URL }}
+          VITE_ANDROID_APK_SHA256: ${{ vars.VITE_ANDROID_APK_SHA256 }}
+          VITE_TURN_URLS: ${{ vars.VITE_TURN_URLS }}
+          VITE_TURN_USERNAME: ${{ secrets.VITE_TURN_USERNAME }}
+          VITE_TURN_CREDENTIAL: ${{ secrets.VITE_TURN_CREDENTIAL }}
+        run: npm run build:web
+
+      - name: Upload Web PWA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bastonyx-web-dist
+          path: dist/
+          retention-days: 14

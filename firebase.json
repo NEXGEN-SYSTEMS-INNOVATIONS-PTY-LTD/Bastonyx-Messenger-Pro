@@ -58,24 +58,11 @@
             "value": "no-cache, no-store, must-revalidate"
           }
         ]
-      },
-      {
-        "source": "/downloads/*.apk",
-        "headers": [
-          {
-            "key": "Content-Type",
-            "value": "application/vnd.android.package-archive"
-          },
-          {
-            "key": "Content-Disposition",
-            "value": "attachment; filename=\"Bastonyx-Messenger-v2.0.0.apk\""
-          }
-        ]
       }
     ],
     "rewrites": [
       {
-        "source": "!/{privacy-policy.html,delete-account.html,terms.html,.well-known/**,downloads/**}",
+        "source": "!/{privacy-policy.html,delete-account.html,terms.html,.well-known/**}",
         "destination": "/index.html"
       }
     ]

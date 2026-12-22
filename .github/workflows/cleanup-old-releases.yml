@@ -1,0 +1,50 @@
+name: Cleanup Predated GitHub Releases & Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_latest_release:
+        description: 'Keep the newest GitHub Release (set false to delete all existing releases)'
+        type: boolean
+        default: true
+      prune_old_artifacts:
+        description: 'Delete predated workflow artifacts older than the newest build'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove predated GitHub Releases and older tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_LATEST: ${{ github.event.inputs.keep_latest_release }}
+        run: |
+          RELEASES=$(gh release list --limit 100 --json tagName,isLatest)
+          if [ "$KEEP_LATEST" = "true" ]; then
+            TAGS_TO_DELETE=$(echo "$RELEASES" | jq -r '.[] | select(.isLatest == false) | .tagName')
+          else
+            TAGS_TO_DELETE=$(echo "$RELEASES" | jq -r '.[].tagName')
+          fi
+
+          for tag in $TAGS_TO_DELETE; do
+            echo "Deleting predated release and tag: $tag"
+            gh release delete "$tag" --yes --cleanup-tag || true
+          done
+
+      - name: Remove predated GitHub Actions artifacts
+        if: ${{ github.event.inputs.prune_old_artifacts == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ARTIFACT_IDS=$(gh api "repos/$REPO/actions/artifacts?per_page=100" --jq '.artifacts | sort_by(.created_at) | reverse | .[3:][] | .id')
+          for id in $ARTIFACT_IDS; do
+            echo "Deleting predated artifact ID: $id"
+            gh api -X DELETE "repos/$REPO/actions/artifacts/$id" || true
+          done

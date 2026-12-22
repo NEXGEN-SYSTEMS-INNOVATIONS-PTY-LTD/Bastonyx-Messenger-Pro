@@ -640,10 +640,10 @@ export default function HelpAboutModal({
                 Cipher Suite: ECDH-P384 (Wrapped) · ECDSA-P384 · HKDF-SHA384 · AES-256-GCM
               </div>
 
-              {/* Production & Play Store Readiness Summary */}
+              {/* Security Summary */}
               <div className="rounded-lg border border-app-border bg-app-bg p-4 space-y-2">
                 <div className="text-xs font-semibold text-app-ink">
-                  Production &amp; Play Store Compliance Status
+                  Security Summary
                 </div>
                 <ul className="space-y-1.5 text-xs text-app-muted">
                   <li className="flex items-center gap-2">

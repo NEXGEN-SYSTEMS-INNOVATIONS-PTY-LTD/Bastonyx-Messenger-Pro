@@ -1,0 +1,35 @@
+# Dependencies & build outputs
+node_modules
+dist
+dist-android
+dev-dist
+release
+
+# Separate Android project & Play Store assets (not part of the web Docker image)
+android
+play-store-assets
+
+# Git, CI & workspace metadata
+.git
+.github
+.aistudio
+.vscode
+.idea
+
+# Local environment files, secrets & signing keys
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# Docs & OS noise
+*.md
+FEATURES.txt
+.DS_Store
+Thumbs.db
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

@@ -1,8 +1,13 @@
-import { Check, Palette, RotateCcw, Type } from 'lucide-react';
+import { Check, Monitor, Palette, RotateCcw, Type } from 'lucide-react';
 import {
   FONT_OPTIONS,
   type FontPreference,
 } from '../lib/autonomousShield';
+import {
+  formatScreenClassLabel,
+  type AdaptiveDisplayState,
+  type DisplayDensityMode,
+} from '../hooks/useAdaptiveDisplay';
 import {
   DEFAULT_THEME_PRESET,
   QUICK_ACCENTS,
@@ -17,9 +22,11 @@ interface ThemesViewProps {
   themeColors: AppThemeColors;
   activePresetId: string | null;
   fontPref: FontPreference;
+  display: AdaptiveDisplayState;
   onApplyPreset: (presetId: string) => void;
   onUpdateColors: (colors: AppThemeColors) => void;
   onUpdateFont: (pref: FontPreference) => void;
+  onUpdateDensity: (mode: DisplayDensityMode) => void;
 }
 
 const COLOR_FIELDS: Array<{ key: keyof AppThemeColors; label: string }> = [
@@ -37,23 +44,25 @@ export default function ThemesView({
   themeColors,
   activePresetId,
   fontPref,
+  display,
   onApplyPreset,
   onUpdateColors,
   onUpdateFont,
+  onUpdateDensity,
 }: ThemesViewProps) {
   const isDark = getRelativeLuminance(themeColors.bg) < 0.35;
   const textContrast = getContrastRatio(themeColors.text, themeColors.bg);
   const accentContrast = getContrastRatio(themeColors.accent, themeColors.surface);
 
   return (
-    <div className="h-full overflow-y-auto p-6">
+    <div className="h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto max-w-5xl space-y-8">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-app-border pb-5">
           <div>
-            <h2 className="text-xl font-semibold text-app-ink">Appearance & Typography</h2>
+            <h2 className="text-xl font-semibold text-app-ink">Appearance &amp; Display</h2>
             <p className="mt-1 text-sm text-app-muted">
-              Switch dark or light workspaces, tune accent colors, and choose your preferred
-              typeface. Custom palettes travel inside encrypted .bstx backups.
+              Switch dark or light workspaces, adjust display scaling, tune accent colors, and
+              choose your preferred typeface.
             </p>
           </div>
           <button
@@ -61,6 +70,7 @@ export default function ThemesView({
             onClick={() => {
               onApplyPreset(DEFAULT_THEME_PRESET.id);
               onUpdateFont({ fontFamily: FONT_OPTIONS[0].value, fontSizePx: 14 });
+              onUpdateDensity('auto');
             }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3.5 py-2 text-xs font-medium text-app-ink hover:border-app-accent-border whitespace-nowrap shrink-0"
           >
@@ -68,6 +78,77 @@ export default function ThemesView({
             Reset Defaults
           </button>
         </div>
+
+        {/* Adaptive Display & Screen Scaling */}
+        <section className="rounded-xl border border-app-border bg-app-surface p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-app-ink">
+              <Monitor className="h-4 w-4 text-app-accent" />
+              <span>Display &amp; Auto-Scaling</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-xs text-app-muted tabular-nums">
+              <span className="text-app-ink">{formatScreenClassLabel(display.screenClass)}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {display.width}×{display.visualHeight}px
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="capitalize">{display.orientation}</span>
+              <span aria-hidden="true">·</span>
+              <span>{display.isTouch ? 'Touch Ergonomics' : 'Precision Pointer'}</span>
+              {display.dpr > 1 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{display.dpr}x HiDPI</span>
+                </>
+              )}
+              {display.highContrast && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-app-accent">High Contrast</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <p className="text-xs leading-relaxed text-app-muted">
+            Bastonyx automatically detects your screen size, orientation, touch input, safe-area
+            insets, and operating system contrast or motion settings. Keep Auto-Detect enabled or
+            select a layout density below.
+          </p>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(
+              [
+                {
+                  id: 'auto',
+                  label: 'Auto-Detect',
+                  note: `Active: ${display.effectiveDensity}`,
+                },
+                { id: 'compact', label: 'Compact', note: 'Tighter spacing' },
+                { id: 'comfortable', label: 'Comfortable', note: 'Balanced layout' },
+                { id: 'spacious', label: 'Spacious', note: 'Larger controls' },
+              ] as const
+            ).map((opt) => {
+              const active = display.densityMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateDensity(opt.id)}
+                  className={`flex flex-col items-start rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                    active
+                      ? 'border-app-accent-border bg-app-accent-soft text-app-accent'
+                      : 'border-app-border bg-app-bg text-app-ink hover:border-app-accent-border'
+                  }`}
+                >
+                  <span className="text-xs font-semibold">{opt.label}</span>
+                  <span className="mt-0.5 text-[11px] capitalize text-app-muted">{opt.note}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
         {/* Presets */}
         <section className="space-y-3">

@@ -13,6 +13,12 @@
   --theme-accent-border: rgba(56, 189, 248, 0.4);
   --theme-btn-bg: #2563eb;
   --theme-btn-fg: #ffffff;
+  --app-dvh: 100dvh;
+  --app-sidebar-w: 248px;
+  --app-thread-list-w: 328px;
+  --app-content-max: 1280px;
+  --app-touch-min: 38px;
+  --app-ui-scale: 1;
 }
 
 @theme inline {
@@ -36,13 +42,17 @@
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-size: calc(16px * var(--app-ui-scale, 1));
     color: var(--theme-text);
     background-color: var(--theme-bg);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
     color: var(--theme-text);
     background-color: var(--theme-bg);
+    overscroll-behavior-y: none;
   }
 
   h1, h2, h3, h4 {
@@ -54,6 +64,41 @@
     background-color: var(--theme-accent-soft);
     color: var(--theme-text);
   }
+}
+
+/* Automatic OS High-Contrast Display Adaptation */
+html[data-contrast="more"] {
+  --theme-border: #60a5fa;
+  --theme-text: #ffffff;
+  --theme-text-muted: #cbd5e1;
+  --theme-accent: #7dd3fc;
+}
+
+/* Automatic Touch Ergonomics: Guarantee >=44px interactive hit targets on coarse touch screens */
+html[data-pointer="touch"] button,
+html[data-pointer="touch"] a[role="button"],
+html[data-pointer="touch"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+html[data-pointer="touch"] select {
+  min-height: var(--app-touch-min, 44px);
+}
+
+/* Safe-Area Utilities for Notches, Camera Cutouts, and Gesture Navigation Bars */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.px-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.h-app-viewport {
+  height: 100dvh;
+  height: var(--app-dvh, 100dvh);
 }
 
 .tabular-nums {
