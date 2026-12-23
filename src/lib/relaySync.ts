@@ -782,8 +782,9 @@ export function subscribeRoomCallSignals(
 
 /**
  * Google Play Store Policy-compliant permanent account & cloud data deletion.
- * Purges user's room refs, room memberships, owned room invites/rooms, public key profile,
- * and deletes the Firebase Auth account (with automatic Google re-authentication if needed).
+ * Paginates through all user roomRefs, purges subcollection packets/callSignals/members
+ * on owned rooms (and user-authored packets/signals on joined rooms) while membership
+ * authorization is still active, deletes room invites, public key profile, and Firebase Auth account.
  */
 export async function deleteCloudAccountAndData(): Promise<AccountDeletionReport> {
   const user = auth.currentUser;
@@ -800,37 +801,95 @@ export async function deleteCloudAccountAndData(): Promise<AccountDeletionReport
     deletedAuthAccount: false,
   };
 
-  // 1. Clean up joined rooms, memberships, owned invites, and user roomRefs
-  const refsSnap = await getDocs(query(collection(db, 'users', uid, 'roomRefs'), limit(100)));
-  for (const refDoc of refsSnap.docs) {
-    const refData = refDoc.data() as CloudRoomRef;
+  // Helper: purge all documents in a subcollection for an owned room in bounded batches
+  const purgeOwnedSubcollection = async (roomId: string, subcol: 'packets' | 'callSignals') => {
+    for (let pass = 0; pass < 20; pass++) {
+      const snap = await getDocs(query(collection(db, 'relayRooms', roomId, subcol), limit(50)));
+      if (snap.empty) break;
+      await Promise.all(
+        snap.docs.map((d) => deleteDoc(d.ref).catch(() => {}))
+      );
+      if (snap.size < 50) break;
+    }
+  };
+
+  // Helper: purge user's own authored documents in a joined (non-owned) room
+  const purgeOwnAuthoredDocs = async (roomId: string, subcol: 'packets' | 'callSignals') => {
     try {
-      await deleteDoc(doc(db, 'relayRooms', refData.roomId, 'members', uid));
-      report.leftRooms += 1;
+      const snap = await getDocs(query(collection(db, 'relayRooms', roomId, subcol), limit(100)));
+      const mine = snap.docs.filter((d) => (d.data() as { senderUid?: string }).senderUid === uid);
+      await Promise.all(mine.map((d) => deleteDoc(d.ref).catch(() => {})));
     } catch {
-      // Continue deleting remaining records even if already removed
+      // Room may already be deleted by owner
+    }
+  };
+
+  // 1. Paginate through all user roomRefs (no 100-room cap)
+  for (let page = 0; page < 50; page++) {
+    const refsSnap = await getDocs(query(collection(db, 'users', uid, 'roomRefs'), limit(50)));
+    if (refsSnap.empty) break;
+
+    for (const refDoc of refsSnap.docs) {
+      const refData = refDoc.data() as CloudRoomRef;
+
+      if (refData.role === 'owner') {
+        // Delete subcollections BEFORE removing owner's member doc & room doc so rules authorize list/delete
+        try {
+          await purgeOwnedSubcollection(refData.roomId, 'packets');
+          await purgeOwnedSubcollection(refData.roomId, 'callSignals');
+          const membersSnap = await getDocs(
+            query(collection(db, 'relayRooms', refData.roomId, 'members'), limit(100))
+          );
+          for (const mDoc of membersSnap.docs) {
+            if (mDoc.id !== uid) {
+              await deleteDoc(mDoc.ref).catch(() => {});
+            }
+          }
+        } catch {
+          // Room may already be removed
+        }
+
+        try {
+          await deleteDoc(doc(db, 'roomInvites', refData.inviteCode));
+        } catch {
+          // Invite may already be deleted
+        }
+
+        try {
+          await deleteDoc(doc(db, 'relayRooms', refData.roomId, 'members', uid));
+          report.leftRooms += 1;
+        } catch {
+          // Membership may already be deleted
+        }
+
+        try {
+          await deleteDoc(doc(db, 'relayRooms', refData.roomId));
+          report.deletedOwnedRooms += 1;
+        } catch {
+          // Room may already be deleted
+        }
+      } else {
+        // Joined room: delete user's own packets & call signals before leaving membership
+        await purgeOwnAuthoredDocs(refData.roomId, 'packets');
+        await purgeOwnAuthoredDocs(refData.roomId, 'callSignals');
+
+        try {
+          await deleteDoc(doc(db, 'relayRooms', refData.roomId, 'members', uid));
+          report.leftRooms += 1;
+        } catch {
+          // Membership may already be deleted
+        }
+      }
+
+      try {
+        await deleteDoc(refDoc.ref);
+        report.deletedRoomRefs += 1;
+      } catch {
+        // Continue
+      }
     }
 
-    if (refData.role === 'owner') {
-      try {
-        await deleteDoc(doc(db, 'roomInvites', refData.inviteCode));
-      } catch {
-        // Invite may already be deleted
-      }
-      try {
-        await deleteDoc(doc(db, 'relayRooms', refData.roomId));
-        report.deletedOwnedRooms += 1;
-      } catch {
-        // Room may already be deleted
-      }
-    }
-
-    try {
-      await deleteDoc(refDoc.ref);
-      report.deletedRoomRefs += 1;
-    } catch {
-      // Continue
-    }
+    if (refsSnap.size < 50) break;
   }
 
   // 2. Delete public cryptographic profile
@@ -858,3 +917,4 @@ export async function deleteCloudAccountAndData(): Promise<AccountDeletionReport
 
   return report;
 }
+

@@ -28,16 +28,16 @@ DISAPPEARING BURN TIMERS & MULTI-DEVICE CLOUD RELAY
 
 VOICE NOTES & ENCRYPTED WEBRTC CALLS
 • Record encrypted in-memory voice notes directly in any conversation.
-• Launch voice or video calls with live camera preview, instant privacy curtain masking, SAS safety verification codes, and periodic key rotation.
+• Launch peer-to-peer WebRTC DTLS-SRTP voice or video calls with live camera preview, instant privacy curtain masking, and SHA-256 DTLS SDP fingerprint SAS verification codes.
 
 PORTABLE .BSTX BACKUPS & GOOGLE DRIVE SYNC
-• Seal conversations, attachments, and custom themes into encrypted .bstx archives protected by 600,000-iteration PBKDF2-SHA256 + AES-256-GCM.
+• Seal conversations, attachments, and custom themes into encrypted .bstx archives protected by 600,000-iteration PBKDF2-SHA256 (or 256-bit HKDF-SHA256 key mode) + AES-256-GCM.
 • Verify backup passwords with non-destructive Dry-Run Inspection before restoring.
 • Optionally sync encrypted .bstx archives to your own Google Drive using least-privilege drive.file access—OAuth tokens stay strictly in RAM.
 
-LOCK SCREEN & PRIVACY SHIELD
-• Protect your workspace with a local passphrase, 6-digit TOTP 2FA, and 8 single-use recovery codes.
-• Automatic tab-switch privacy blur and global in-memory search across decrypted threads.
+LOCK SCREEN, PASSKEYS & PRIVACY SHIELD
+• Protect your workspace on-device with WebAuthn biometrics/passkeys, a salted SHA-384 passphrase, standards-compliant RFC 6238 6-digit TOTP 2FA, and 8 single-use recovery codes.
+• Rotate ephemeral ECDH/ECDSA P-384 session keys on demand, enable automatic tab-switch privacy blur, and search across decrypted in-memory threads.
 ```
 
 ---
@@ -47,12 +47,13 @@ LOCK SCREEN & PRIVACY SHIELD
 | Play Console Question | Answer |
 | :--- | :--- |
 | Does your app collect or share any required user data types? | **Yes** (only if user opts into optional Google Sign-In for Cloud Relay / Drive Backups) |
-| Is all user data collected encrypted in transit? | **Yes** (HTTPS + WebRTC DTLS-SRTP + client-side AES-256-GCM) |
+| Is all user data collected encrypted in transit? | **Yes** (HTTPS TLS + WebRTC DTLS-SRTP + client-side AES-256-GCM / ECDH P-384) |
 | Do you provide a way for users to request that their data is deleted? | **Yes** — In-app (`Privacy Shield -> Account & Data -> Delete Cloud Account`) and web URL (`https://<your-domain>/delete-account.html`) |
-| **Personal info -> Name, Email address, User IDs** | Collected (Optional, Account management / App functionality). Not shared with third parties. |
-| **Messages -> Other in-app messages** | Collected as client-side AES-256-GCM ciphertexts only (Optional, App functionality, ephemeral burn/TTL). Not shared with third parties. |
-| **Audio / Photos & Videos** | Ephemeral only (runtime mic/camera permission for user-initiated voice notes & calls). Not collected on servers or shared. |
-| **Files and docs** | User-initiated encrypted `.bstx` backup files stored in the user's own Google Drive (`drive.file` scope). |
+| **Personal info -> Name, Email address, User IDs** | Collected (Optional, Account management / App functionality via Firebase Authentication when using Google Sign-In). Not shared for ads or sold. |
+| **Messages -> Other in-app messages** | Collected as client-side AES-256-GCM ciphertexts + routing metadata only when using optional Cloud Relay rooms (ephemeral burn timer + Firestore `expireAt` TTL). Plaintext never leaves the user's device. |
+| **Audio / Photos & Videos** | Ephemeral only (runtime `RECORD_AUDIO` / `CAMERA` permission for user-initiated voice notes & peer-to-peer WebRTC calls). Never recorded on Bastonyx servers. |
+| **Files and docs** | User-initiated encrypted `.bstx` backup files stored locally or in the user's own Google Drive (`drive.file` scope). |
+| **Device biometrics (`USE_BIOMETRIC` / WebAuthn)** | Processed strictly on-device by the OS authenticator; only public-key credential metadata is stored in local device storage. |
 | **Advertising / Analytics / Tracking** | **None.** Zero ads, zero third-party ad SDKs, zero cross-app tracking. |
 
 ---
@@ -60,8 +61,8 @@ LOCK SCREEN & PRIVACY SHIELD
 ## 3. App Access Instructions (For Google Play Reviewers)
 
 Paste this into **Play Console -> Policy -> App content -> App access**:
-> Core local encrypted messaging, contacts, voice notes, themes, and local `.bstx` encrypted backup export/restore work immediately without login.
-> Optional multi-device Cloud Relay rooms and Google Drive `.bstx` backup sync use standard **Sign in with Google** (accessible under **Backups -> Sign in with Google**). To test permanent account & cloud data deletion, sign in with any Google test account, open **Privacy Shield** (bottom-left sidebar / mobile menu) -> **Account & Data** -> type `DELETE` and tap **Delete Cloud Account**.
+> On first launch after the splash screen (click **Skip intro** or wait ~4s), tap **Continue in Local Vault** (or complete quick local setup) to access core local encrypted messaging, contacts, voice notes, themes, and `.bstx` encrypted backup export/restore without any cloud login.
+> Optional multi-device Cloud Relay rooms and Google Drive `.bstx` backup sync use standard **Continue with Google** on the initial Sign Up / Log In screen (or **Backups -> Sign in with Google** inside the workspace). To test permanent account & cloud data deletion, sign in with any Google test account, open **Privacy Shield** (bottom-left sidebar / mobile menu) -> **Account & Data** -> type `DELETE` and tap **Delete Cloud Account**.
 
 ---
 

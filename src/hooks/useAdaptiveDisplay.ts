@@ -26,7 +26,7 @@ export interface AdaptiveDisplayState {
   effectiveDensity: 'compact' | 'comfortable' | 'spacious';
 }
 
-const DENSITY_STORAGE_KEY = 'bastonyx_display_density_v1';
+export const DENSITY_STORAGE_KEY = 'bastonyx_display_density_v1';
 
 export function loadDisplayDensityPreference(): DisplayDensityMode {
   try {
@@ -43,6 +43,14 @@ export function loadDisplayDensityPreference(): DisplayDensityMode {
 export function saveDisplayDensityPreference(mode: DisplayDensityMode): void {
   try {
     window.localStorage.setItem(DENSITY_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
+export function clearDisplayDensityPreference(): void {
+  try {
+    window.localStorage.removeItem(DENSITY_STORAGE_KEY);
   } catch {
     // Ignore storage access errors in restricted contexts
   }

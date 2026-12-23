@@ -13,6 +13,7 @@ import {
 import { BRAND_LOGO_URL } from '../lib/brand';
 import {
   COUNTRY_CODES,
+  buildOtpAuthUri,
   computeTotpCode,
   evaluatePassphrase,
   generate6DigitCode,
@@ -24,6 +25,7 @@ import {
   saveLocalAccount,
   validateGlobalEmail,
   validateIntlPhone,
+  verifyTotpCode,
   type LocalAccountRecord,
 } from '../lib/autonomousShield';
 import {
@@ -59,7 +61,7 @@ const TOUR_STEPS = [
   {
     title: '03. Encrypted Voice Notes & WebRTC Calls',
     detail:
-      'Record in-memory voice notes with MediaRecorder or launch isolated voice/video calls with live camera preview, WebRTC signaling, SAS codes, and 15-second key rotation.',
+      'Record in-memory voice notes with MediaRecorder or place peer-to-peer DTLS-SRTP voice/video calls with live camera preview, WebRTC signaling, and SDP fingerprint SAS verification.',
   },
   {
     title: '04. Portable .bstx Backups & Google Drive Sync',
@@ -112,6 +114,7 @@ export default function OnboardingFlow({
 
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
+  const [copiedOtpUri, setCopiedOtpUri] = useState(false);
 
   const [tourIndex, setTourIndex] = useState(0);
   const [pendingRecord, setPendingRecord] = useState<LocalAccountRecord | null>(null);
@@ -292,9 +295,12 @@ export default function OnboardingFlow({
     e.preventDefault();
     setError(null);
 
-    if (enable2FA && totpInput.trim() !== liveTotp) {
-      setError('Enter the current 6-digit TOTP code to confirm 2FA enrollment.');
-      return;
+    if (enable2FA) {
+      const validTotp = await verifyTotpCode(twoFaSecret, totpInput);
+      if (!validTotp) {
+        setError('Enter the current 6-digit RFC 6238 TOTP code to confirm 2FA enrollment.');
+        return;
+      }
     }
 
     const passHashHex = await hashPassphrase(verifiedIdentifier, passphrase);
@@ -641,7 +647,7 @@ export default function OnboardingFlow({
 
                   <div>
                     <span className="mb-1.5 block text-xs font-medium text-app-muted">
-                      Verification Channel
+                      Local Identity Handle Format (Stored On-Device Only)
                     </span>
                     <div className="grid grid-cols-2 gap-2 rounded-lg border border-app-border bg-app-bg p-1">
                       <button
@@ -771,7 +777,7 @@ export default function OnboardingFlow({
                       type="submit"
                       className="inline-flex items-center gap-1.5 rounded-lg bg-app-btn px-4 py-2 text-xs font-semibold text-app-btn-fg transition-opacity hover:opacity-90"
                     >
-                      Generate Verification Code
+                      Continue to Local Confirmation
                       <ChevronRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -781,8 +787,9 @@ export default function OnboardingFlow({
               {step === 'verify' && (
                 <form onSubmit={handleVerifySubmit} className="space-y-4">
                   <p className="text-sm text-app-muted">
-                    Local one-time verification code issued for{' '}
-                    <span className="font-medium text-app-ink">{verifiedIdentifier}</span>:
+                    On-device setup confirmation code for{' '}
+                    <span className="font-medium text-app-ink">{verifiedIdentifier}</span>{' '}
+                    <span className="text-xs">(generated locally; no SMS or email leaves your device)</span>:
                   </p>
                   <div className="rounded-lg border border-app-accent-border bg-app-accent-soft px-4 py-3 text-center">
                     <span className="font-mono text-2xl font-semibold tracking-[0.25em] text-app-accent tabular-nums">
@@ -843,14 +850,34 @@ export default function OnboardingFlow({
 
                   {enable2FA && (
                     <div className="space-y-3 rounded-lg border border-app-border bg-app-bg p-4">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-app-muted">Base32 Secret</span>
-                        <span className="font-mono text-app-ink">{twoFaSecret}</span>
+                      <div className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-app-muted">RFC 6238 Base32 Secret (SHA-1 · 30s)</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const uri = buildOtpAuthUri(
+                                verifiedIdentifier || 'member@bastonyx.app',
+                                twoFaSecret
+                              );
+                              void navigator.clipboard?.writeText(uri);
+                              setCopiedOtpUri(true);
+                              window.setTimeout(() => setCopiedOtpUri(false), 2000);
+                            }}
+                            className="inline-flex items-center gap-1 font-medium text-app-accent hover:underline"
+                          >
+                            <Copy className="h-3 w-3" />
+                            <span>{copiedOtpUri ? 'Copied otpauth:// URI' : 'Copy otpauth:// URI'}</span>
+                          </button>
+                        </div>
+                        <div className="break-all rounded border border-app-border bg-app-surface px-2.5 py-1.5 font-mono text-[11px] text-app-ink">
+                          {twoFaSecret}
+                        </div>
                       </div>
                       <div className="flex items-center justify-between text-xs">
                         <span className="inline-flex items-center gap-1 text-app-muted">
                           <KeyRound className="h-3.5 w-3.5 text-app-accent" />
-                          Current 30s Code
+                          Current 30s Authenticator Code
                         </span>
                         <span className="font-mono text-sm font-semibold text-app-accent tabular-nums">
                           {liveTotp}

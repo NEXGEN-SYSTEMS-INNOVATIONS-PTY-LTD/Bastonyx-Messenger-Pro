@@ -1,11 +1,9 @@
 import type { BiometricCredentialRecord } from './webauthnBiometrics';
 
 export interface AutonomousShieldState {
-  maskedIp: string;
-  exitNode: string;
-  latencyMs: number;
-  virtualMac: string;
-  macRotations: number;
+  sessionFingerprint: string;
+  keyRotations: number;
+  lastRotatedAt: string;
 }
 
 export interface LocalAccountRecord {
@@ -29,6 +27,7 @@ export interface FontPreference {
 
 export const ACCOUNT_STORAGE_KEY = 'bastonyx_v2_account';
 export const FONT_STORAGE_KEY = 'bastonyx_v2_font';
+export const DENSITY_STORAGE_KEY_REF = 'bastonyx_display_density_v1';
 
 export const BURN_TIMER_PRESETS = [
   { seconds: 60, label: '1m' },
@@ -76,31 +75,14 @@ const VALID_EMAIL_DOMAINS = new Set([
   'aol.com', 'zoho.com', 'zohomail.com', 'gmx.com', 'gmx.net', 'mail.com', 'fastmail.com', 'tutanota.com', 'tuta.io', 'yandex.com',
 ]);
 
-const MASK_NODES = [
-  { name: 'Zurich-CH', latency: 11 },
-  { name: 'Reykjavik-IS', latency: 13 },
-  { name: 'Geneva-CH', latency: 12 },
-  { name: 'Sydney-AU', latency: 9 },
-  { name: 'Helsinki-FI', latency: 14 },
-];
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-export function generateMaskedNetwork(): { maskedIp: string; exitNode: string; latencyMs: number } {
-  const b = crypto.getRandomValues(new Uint8Array(6));
-  const node = MASK_NODES[b[0] % MASK_NODES.length];
+export function createInitialShieldState(fingerprint = ''): AutonomousShieldState {
   return {
-    maskedIp: `10.${(b[1] % 220) + 16}.${b[2]}.${(b[3] % 250) + 2}`,
-    exitNode: node.name,
-    latencyMs: node.latency,
+    sessionFingerprint: fingerprint,
+    keyRotations: 0,
+    lastRotatedAt: new Date().toISOString(),
   };
-}
-
-/** Generates a valid IEEE-802 locally-administered unicast virtual MAC address. */
-export function generateLocalVirtualMac(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  bytes[0] = (bytes[0] | 0x02) & 0xfe;
-  return Array.from(bytes)
-    .map((x) => x.toString(16).padStart(2, '0').toUpperCase())
-    .join(':');
 }
 
 export function evaluatePassphrase(pass: string) {
@@ -165,12 +147,51 @@ export function generate6DigitCode(): string {
   return String(n).padStart(6, '0');
 }
 
+/** Generates a 160-bit (32-char) RFC 4648 Base32 secret for RFC 6238 TOTP authenticators. */
 export function generateBase32Secret(): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
   return Array.from(bytes)
-    .map((b) => alphabet[b % 32])
+    .map((b) => BASE32_ALPHABET[b & 31])
     .join('');
+}
+
+/** Decodes an RFC 4648 Base32 secret string into raw key bytes. */
+export function decodeBase32Secret(secret: string): Uint8Array {
+  const normalized = secret.trim().toUpperCase().replace(/=+$/g, '').replace(/[\s-]/g, '');
+  if (!normalized) {
+    throw new Error('Empty Base32 TOTP secret.');
+  }
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+
+  for (let i = 0; i < normalized.length; i++) {
+    const idx = BASE32_ALPHABET.indexOf(normalized[i]);
+    if (idx === -1) {
+      throw new Error(`Invalid Base32 character in TOTP secret: "${normalized[i]}"`);
+    }
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+/** Builds a standard otpauth:// URI compatible with Google Authenticator, Authy, 1Password, and Apple Passwords. */
+export function buildOtpAuthUri(identifier: string, secret: string): string {
+  const issuer = 'Bastonyx Messenger';
+  const label = encodeURIComponent(`${issuer}:${identifier}`);
+  const params = new URLSearchParams({
+    secret: secret.trim().toUpperCase().replace(/\s+/g, ''),
+    issuer,
+    algorithm: 'SHA1',
+    digits: '6',
+    period: '30',
+  });
+  return `otpauth://totp/${label}?${params.toString()}`;
 }
 
 /** Generates 8 single-use 2FA recovery codes formatted as XXXX-XXXX. */
@@ -204,13 +225,81 @@ export async function hashPassphrase(identifier: string, pass: string): Promise<
     .join('');
 }
 
-export async function computeTotpCode(secret: string): Promise<string> {
-  const step = Math.floor(Date.now() / 30_000);
+async function computeRfc6238Step(keyBytes: Uint8Array, step: number): Promise<string> {
+  const counter = new Uint8Array(8);
+  let remaining = Math.floor(step);
+  for (let i = 7; i >= 0; i--) {
+    counter[i] = remaining & 0xff;
+    remaining = Math.floor(remaining / 256);
+  }
+
+  const keyCopy = new Uint8Array(keyBytes.byteLength);
+  keyCopy.set(keyBytes);
+
+  const hmacKey = await crypto.subtle.importKey(
+    'raw',
+    keyCopy.buffer,
+    { name: 'HMAC', hash: 'SHA-1' },
+    false,
+    ['sign']
+  );
+
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, counter.buffer));
+  const offset = mac[mac.length - 1] & 0x0f;
+  const binary =
+    ((mac[offset] & 0x7f) << 24) |
+    ((mac[offset + 1] & 0xff) << 16) |
+    ((mac[offset + 2] & 0xff) << 8) |
+    (mac[offset + 3] & 0xff);
+
+  return String(binary % 1_000_000).padStart(6, '0');
+}
+
+async function computeLegacySha256TotpStep(secret: string, step: number): Promise<string> {
   const data = new TextEncoder().encode(`${secret}|${step}`);
   const digest = await crypto.subtle.digest('SHA-256', data);
   const b = new Uint8Array(digest);
   const num = ((b[0] << 16) | (b[1] << 8) | b[2]) % 1_000_000;
   return String(num).padStart(6, '0');
+}
+
+/**
+ * Computes a standards-compliant RFC 6238 / RFC 4226 6-digit TOTP code (HMAC-SHA1, 30s period)
+ * matching Google Authenticator, Authy, 1Password, and Apple Passwords.
+ */
+export async function computeTotpCode(secret: string, timestampMs = Date.now()): Promise<string> {
+  const step = Math.floor(timestampMs / 30_000);
+  const keyBytes = decodeBase32Secret(secret);
+  return computeRfc6238Step(keyBytes, step);
+}
+
+/**
+ * Verifies a 6-digit TOTP code against RFC 6238 with ±1 step (30s) clock-skew tolerance,
+ * plus legacy local fallback so previously enrolled local accounts are never locked out.
+ */
+export async function verifyTotpCode(
+  secret: string,
+  candidate: string,
+  timestampMs = Date.now()
+): Promise<boolean> {
+  const clean = candidate.trim();
+  if (!/^\d{6}$/.test(clean)) return false;
+
+  const baseStep = Math.floor(timestampMs / 30_000);
+  try {
+    const keyBytes = decodeBase32Secret(secret);
+    for (const delta of [0, -1, 1]) {
+      const step = baseStep + delta;
+      if (step < 0) continue;
+      const expected = await computeRfc6238Step(keyBytes, step);
+      if (expected === clean) return true;
+    }
+  } catch {
+    // Fall through to legacy check if non-Base32 secret was stored
+  }
+
+  const legacy = await computeLegacySha256TotpStep(secret, baseStep);
+  return legacy === clean;
 }
 
 export function loadLocalAccount(): LocalAccountRecord | null {
@@ -233,6 +322,17 @@ export function saveLocalAccount(record: LocalAccountRecord): void {
 export function clearLocalAccount(): void {
   try {
     localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/** Purges all Bastonyx localStorage records (account lock screen, typography, and UI density). */
+export function clearAllLocalStorageData(): void {
+  try {
+    localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    localStorage.removeItem(FONT_STORAGE_KEY);
+    localStorage.removeItem(DENSITY_STORAGE_KEY_REF);
   } catch {
     // Ignore storage errors
   }

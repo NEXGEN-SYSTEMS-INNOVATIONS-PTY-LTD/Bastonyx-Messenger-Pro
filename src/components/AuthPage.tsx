@@ -13,13 +13,13 @@ import heroVaultImg from '../assets/images/hero_bastonyx_vault_1796997613808.jpg
 import { BRAND_LOGO_URL } from '../lib/brand';
 import { IS_ANDROID_APP_BUILD } from '../lib/buildTarget';
 import {
-  computeTotpCode,
   evaluatePassphrase,
   getPassphraseError,
   hashPassphrase,
   hashRecoveryCode,
   saveLocalAccount,
   validateGlobalEmail,
+  verifyTotpCode,
   type LocalAccountRecord,
 } from '../lib/autonomousShield';
 import {
@@ -287,8 +287,8 @@ export default function AuthPage({
           return;
         }
 
-        const expectedTotp = await computeTotpCode(existingAccount.twoFaSecret);
-        if (totpCode.trim() !== expectedTotp) {
+        const validTotp = await verifyTotpCode(existingAccount.twoFaSecret, totpCode);
+        if (!validTotp) {
           setError('Invalid 6-digit authenticator code.');
           return;
         }
@@ -754,8 +754,32 @@ export default function AuthPage({
                 </div>
               )}
 
+              {/* Explicit Legal Agreement & Data Deletion Disclosure */}
+              <p className="mt-5 text-[11px] leading-relaxed text-app-muted">
+                By creating an account or signing in, you confirm that you meet the minimum age
+                eligibility in your jurisdiction and agree to our{' '}
+                <a href="/terms.html" className="font-medium text-app-accent hover:underline">
+                  Terms of Service
+                </a>{' '}
+                and{' '}
+                <a
+                  href="/privacy-policy.html"
+                  className="font-medium text-app-accent hover:underline"
+                >
+                  Privacy Policy
+                </a>
+                . You can delete your account and cloud data anytime via{' '}
+                <a
+                  href="/delete-account.html"
+                  className="font-medium text-app-accent hover:underline"
+                >
+                  Account &amp; Data Deletion
+                </a>
+                .
+              </p>
+
               {/* Subtle Utility Row */}
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-app-border pt-4 text-xs text-app-muted">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-app-border pt-4 text-xs text-app-muted">
                 {!IS_ANDROID_APP_BUILD ? (
                   <button
                     type="button"
@@ -777,6 +801,10 @@ export default function AuthPage({
                   <span aria-hidden="true">·</span>
                   <a href="/terms.html" className="hover:text-app-ink">
                     Terms
+                  </a>
+                  <span aria-hidden="true">·</span>
+                  <a href="/delete-account.html" className="hover:text-app-ink">
+                    Delete Account
                   </a>
                 </div>
               </div>

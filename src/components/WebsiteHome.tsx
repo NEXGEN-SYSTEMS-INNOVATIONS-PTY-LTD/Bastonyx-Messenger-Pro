@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import heroVaultImg from '../assets/images/hero_bastonyx_vault_1796997613808.jpg';
 import cryptoKeyImg from '../assets/images/feature_bastonyx_crypto_1796997614130.jpg';
-import { BRAND_LOGO_URL } from '../lib/brand';
+import { BRAND_LOGO_URL, SUPPORT_EMAIL } from '../lib/brand';
 import { ANDROID_APK_SHA256, ANDROID_APK_URL } from '../lib/buildTarget';
 import PWAInstallButton from './PWAInstallButton';
 
@@ -64,6 +64,7 @@ export default function WebsiteHome({
   const [contactMessage, setContactMessage] = useState('');
   const [contactError, setContactError] = useState<string | null>(null);
   const [contactSubmitted, setContactSubmitted] = useState(false);
+  const [copiedSupport, setCopiedSupport] = useState<'email' | 'inquiry' | null>(null);
 
   const handleCopySha = async () => {
     if (!ANDROID_APK_SHA256) return;
@@ -73,6 +74,32 @@ export default function WebsiteHome({
       window.setTimeout(() => setCopiedSha(false), 2000);
     } catch {
       // Clipboard may be unavailable in restricted contexts
+    }
+  };
+
+  const buildMailtoHref = () => {
+    const subject = `[Bastonyx ${contactTopic}] Inquiry from ${contactName.trim()}`;
+    const body = [
+      `Name: ${contactName.trim()}`,
+      `Reply-To: ${contactEmail.trim()}`,
+      `Topic: ${contactTopic}`,
+      '',
+      contactMessage.trim(),
+    ].join('\n');
+    return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
+  const handleCopySupportText = async (kind: 'email' | 'inquiry') => {
+    const payload =
+      kind === 'email'
+        ? SUPPORT_EMAIL
+        : `To: ${SUPPORT_EMAIL}\nSubject: [Bastonyx ${contactTopic}] Inquiry from ${contactName.trim()}\nReply-To: ${contactEmail.trim()}\n\n${contactMessage.trim()}`;
+    try {
+      await navigator.clipboard.writeText(payload);
+      setCopiedSupport(kind);
+      window.setTimeout(() => setCopiedSupport(null), 2000);
+    } catch {
+      // Ignore restricted clipboard errors
     }
   };
 
@@ -242,11 +269,12 @@ export default function WebsiteHome({
             <div className="max-w-2xl">
               <p className="text-xs font-medium text-app-accent">Features &amp; Security</p>
               <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-app-ink [text-wrap:balance]">
-                Zero permanent trace, verified on your device.
+                Client-side encryption, verifiable on your device.
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-app-muted">
                 Every cryptographic operation runs locally in volatile memory before anything
-                leaves your screen—no readable messages, keys, or media are stored on disk.
+                leaves your screen—decrypted messages, private keys, and media blobs are never
+                written to browser disk unless you export an encrypted .bstx vault.
               </p>
             </div>
 
@@ -260,7 +288,8 @@ export default function WebsiteHome({
                   <p className="mt-3 text-sm leading-relaxed text-app-muted">
                     One-on-one threads and encrypted group rooms derive fresh per-session keys and
                     sign every message so authenticity can be audited anytime. Auto-burn timers
-                    clear messages from memory and relay servers after 1 minute to 1 hour.
+                    (1 minute to 1 hour) purge messages from active memory immediately on expiry
+                    and mark cloud relay ciphertexts for Firestore TTL deletion.
                   </p>
                 </div>
                 <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-app-border pt-4 font-mono text-xs text-app-muted tabular-nums">
@@ -307,14 +336,15 @@ export default function WebsiteHome({
                     03. Live Calls &amp; Voice Notes
                   </h3>
                   <p className="mt-3 text-sm leading-relaxed text-app-muted">
-                    Record encrypted in-memory voice messages or place peer-to-peer audio and video
-                    calls with caller verification codes and automatic 15-second media re-keying.
+                    Record encrypted in-memory voice messages or place direct peer-to-peer WebRTC
+                    audio and video calls with DTLS-SRTP media encryption and SDP fingerprint SAS
+                    verification codes.
                   </p>
                 </div>
                 <div className="mt-6 flex items-center gap-3 border-t border-app-border pt-4 font-mono text-xs text-app-muted tabular-nums">
-                  <span className="text-app-accent">WebRTC</span>
+                  <span className="text-app-accent">WebRTC DTLS-SRTP</span>
                   <span aria-hidden="true">/</span>
-                  <span>15s key rotation</span>
+                  <span>Direct P2P STUN</span>
                 </div>
               </div>
 
@@ -478,124 +508,203 @@ export default function WebsiteHome({
               <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-app-ink [text-wrap:balance]">
                 Questions about passkeys, backups, or privacy?
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-app-muted">
-                Send a note for help signing in, restoring a .bstx vault archive, or sharing
-                product feedback. Legal policies and account deletion instructions are linked in
-                the footer below.
-              </p>
-            </div>
-
-            <div className="lg:col-span-7">
-              <div className="rounded-xl border border-app-border bg-app-surface p-6 sm:p-8">
-                {contactSubmitted ? (
-                  <div className="space-y-3 py-6">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-app-accent-border bg-app-accent-soft text-app-accent">
-                      <Check className="h-5 w-5" />
-                    </div>
-                    <h3 className="font-display text-lg font-semibold text-app-ink">
-                      Message Received
-                    </h3>
-                    <p className="text-sm text-app-muted">
-                      Thanks, {contactName}. Your note regarding{' '}
-                      <span className="font-medium text-app-ink">{contactTopic}</span> has been
-                      recorded.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setContactSubmitted(false);
-                        setContactName('');
-                        setContactEmail('');
-                        setContactMessage('');
-                      }}
-                      className="rounded-lg border border-app-border bg-app-bg px-4 py-2 text-xs font-medium text-app-ink hover:border-app-accent-border"
-                    >
-                      Send Another Message
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleContactSubmit} className="space-y-4">
-                    {contactError && (
-                      <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
-                        {contactError}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1.5 block text-xs font-medium text-app-muted">
-                          Your Name
-                        </label>
-                        <input
-                          type="text"
-                          value={contactName}
-                          onChange={(e) => setContactName(e.target.value)}
-                          placeholder="Jordan Taylor"
-                          className="w-full rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1.5 block text-xs font-medium text-app-muted">
-                          Email Address
-                        </label>
-                        <input
-                          type="email"
-                          value={contactEmail}
-                          onChange={(e) => setContactEmail(e.target.value)}
-                          placeholder="you@example.com"
-                          className="w-full rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-app-muted">
-                        Topic
-                      </label>
-                      <select
-                        value={contactTopic}
-                        onChange={(e) => setContactTopic(e.target.value)}
-                        className="w-full rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink focus:border-app-accent focus:outline-none"
-                      >
-                        <option value="General Support">General Support</option>
-                        <option value="Biometric & Passkey Sign-In Help">
-                          Biometric &amp; Passkey Sign-In Help
-                        </option>
-                        <option value="Encrypted Backups (.bstx)">
-                          Encrypted Backups (.bstx)
-                        </option>
-                        <option value="Privacy & Security Question">
-                          Privacy &amp; Security Question
-                        </option>
-                        <option value="Feature Feedback">Feature Feedback</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-app-muted">
-                        Message
-                      </label>
-                      <textarea
-                        rows={4}
-                        value={contactMessage}
-                        onChange={(e) => setContactMessage(e.target.value)}
-                        placeholder="How can we help with Bastonyx Messenger?"
-                        className="w-full rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-end">
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-2 rounded-lg bg-app-btn px-5 py-2.5 text-xs font-semibold text-app-btn-fg transition-opacity hover:opacity-90"
-                      >
-                        <Mail className="h-3.5 w-3.5" />
-                        <span>Send Message</span>
-                      </button>
-                    </div>
-                  </form>
-                )}
+                <p className="mt-3 text-sm leading-relaxed text-app-muted">
+                  Prepare a direct support or privacy inquiry for{' '}
+                  <a
+                    href={`mailto:${SUPPORT_EMAIL}`}
+                    className="font-medium text-app-accent hover:underline"
+                  >
+                    {SUPPORT_EMAIL}
+                  </a>
+                  . Legal policies and account deletion instructions are linked in the footer below.
+                </p>
               </div>
+
+              <div className="lg:col-span-7">
+                <div className="rounded-xl border border-app-border bg-app-surface p-6 sm:p-8">
+                  {contactSubmitted ? (
+                    <div className="space-y-4 py-4">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-app-accent-border bg-app-accent-soft text-app-accent">
+                        <Mail className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-display text-lg font-semibold text-app-ink">
+                          Email Draft Ready to Send
+                        </h3>
+                        <p className="mt-1 text-sm leading-relaxed text-app-muted">
+                          Because Bastonyx does not store unencrypted support tickets on a backend
+                          server, send your{' '}
+                          <span className="font-medium text-app-ink">{contactTopic}</span> inquiry
+                          directly to{' '}
+                          <span className="font-mono text-xs text-app-ink">{SUPPORT_EMAIL}</span>{' '}
+                          using your email client or copy the formatted message below.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <a
+                          href={buildMailtoHref()}
+                          className="inline-flex items-center gap-2 rounded-lg bg-app-btn px-4 py-2.5 text-xs font-semibold text-app-btn-fg transition-opacity hover:opacity-90"
+                        >
+                          <Mail className="h-3.5 w-3.5" />
+                          <span>Open in Email App</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySupportText('inquiry')}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-xs font-medium text-app-ink hover:border-app-accent-border"
+                        >
+                          {copiedSupport === 'inquiry' ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-app-accent" />
+                              <span>Copied Inquiry</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5 text-app-muted" />
+                              <span>Copy Full Inquiry</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySupportText('email')}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-xs font-medium text-app-ink hover:border-app-accent-border"
+                        >
+                          {copiedSupport === 'email' ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-app-accent" />
+                              <span>Copied {SUPPORT_EMAIL}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5 text-app-muted" />
+                              <span>Copy Address</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContactSubmitted(false);
+                          }}
+                          className="text-xs font-medium text-app-muted hover:text-app-ink"
+                        >
+                          ← Edit Message
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleContactSubmit} className="space-y-4">
+                      {contactError && (
+                        <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
+                          {contactError}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="support-name"
+                            className="mb-1.5 block text-xs font-medium text-app-muted"
+                          >
+                            Your Name
+                          </label>
+                          <input
+                            id="support-name"
+                            type="text"
+                            value={contactName}
+                            onChange={(e) => setContactName(e.target.value)}
+                            placeholder="Jordan Taylor"
+                            className="w-full rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="support-email"
+                            className="mb-1.5 block text-xs font-medium text-app-muted"
+                          >
+                            Email Address
+                          </label>
+                          <input
+                            id="support-email"
+                            type="email"
+                            value={contactEmail}
+                            onChange={(e) => setContactEmail(e.target.value)}
+                            placeholder="you@example.com"
+                            className="w-full rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="support-topic"
+                          className="mb-1.5 block text-xs font-medium text-app-muted"
+                        >
+                          Topic
+                        </label>
+                        <select
+                          id="support-topic"
+                          value={contactTopic}
+                          onChange={(e) => setContactTopic(e.target.value)}
+                          className="w-full rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink focus:border-app-accent focus:outline-none"
+                        >
+                          <option value="General Support">General Support</option>
+                          <option value="Biometric & Passkey Sign-In Help">
+                            Biometric &amp; Passkey Sign-In Help
+                          </option>
+                          <option value="Encrypted Backups (.bstx)">
+                            Encrypted Backups (.bstx)
+                          </option>
+                          <option value="Privacy & Data Deletion Request">
+                            Privacy &amp; Data Deletion Request
+                          </option>
+                          <option value="Feature Feedback">Feature Feedback</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="support-message"
+                          className="mb-1.5 block text-xs font-medium text-app-muted"
+                        >
+                          Message
+                        </label>
+                        <textarea
+                          id="support-message"
+                          rows={4}
+                          value={contactMessage}
+                          onChange={(e) => setContactMessage(e.target.value)}
+                          placeholder="How can we help with Bastonyx Messenger?"
+                          className="w-full rounded-lg border border-app-border bg-app-bg px-3.5 py-2.5 text-sm text-app-ink placeholder:text-app-muted focus:border-app-accent focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs text-app-muted">
+                          Direct email:{' '}
+                          <a
+                            href={`mailto:${SUPPORT_EMAIL}`}
+                            className="font-mono text-app-ink hover:text-app-accent"
+                          >
+                            {SUPPORT_EMAIL}
+                          </a>
+                        </span>
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-2 rounded-lg bg-app-btn px-5 py-2.5 text-xs font-semibold text-app-btn-fg transition-opacity hover:opacity-90"
+                        >
+                          <Mail className="h-3.5 w-3.5" />
+                          <span>Prepare Email Inquiry</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
             </div>
           </div>
         </section>

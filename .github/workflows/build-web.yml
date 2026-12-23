@@ -45,9 +45,6 @@ jobs:
         env:
           VITE_ANDROID_APK_URL: ${{ vars.VITE_ANDROID_APK_URL }}
           VITE_ANDROID_APK_SHA256: ${{ vars.VITE_ANDROID_APK_SHA256 }}
-          VITE_TURN_URLS: ${{ vars.VITE_TURN_URLS }}
-          VITE_TURN_USERNAME: ${{ secrets.VITE_TURN_USERNAME }}
-          VITE_TURN_CREDENTIAL: ${{ secrets.VITE_TURN_CREDENTIAL }}
         run: npm run build:web
 
       - name: Upload Web PWA artifact

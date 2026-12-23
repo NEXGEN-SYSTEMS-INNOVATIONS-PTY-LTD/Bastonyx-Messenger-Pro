@@ -4,11 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Terms of Service — Bastonyx Messenger</title>
+    <meta
+      name="description"
+      content="Terms of Service, cryptographic disclaimers, Acceptable Use Policy, and Australian Consumer Law statutory rights notice for Bastonyx Messenger."
+    />
     <style>
       :root {
         color-scheme: dark;
         --bg: #070b14;
         --surface: #0e1525;
+        --surface-alt: #131c31;
         --border: #223354;
         --ink: #f1f5f9;
         --muted: #94a3b8;
@@ -22,61 +27,191 @@
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         line-height: 1.65;
       }
-      main { max-width: 780px; margin: 0 auto; padding: 40px 20px 72px; }
+      main { max-width: 860px; margin: 0 auto; padding: 40px 20px 80px; }
       header { border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 28px; }
       h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
-      h2 { margin: 28px 0 10px; font-size: 18px; }
+      h2 { margin: 32px 0 10px; font-size: 19px; color: var(--ink); }
       p, li { color: var(--muted); font-size: 15px; }
+      ul { padding-left: 22px; }
+      li { margin-bottom: 6px; }
       strong { color: var(--ink); }
+      code {
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 6px;
+        font-size: 13px;
+        color: #e2e8f0;
+      }
       a { color: var(--accent); text-decoration: none; }
       a:hover { text-decoration: underline; }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px 20px;
+        margin: 18px 0;
+      }
       nav { margin-top: 12px; font-size: 14px; display: flex; gap: 16px; flex-wrap: wrap; }
+      footer {
+        margin-top: 44px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        font-size: 13px;
+        color: var(--muted);
+      }
     </style>
   </head>
   <body>
     <main>
       <header>
         <h1>Terms of Service — Bastonyx Messenger</h1>
-        <p><strong>Effective Date:</strong> December 2026</p>
-        <nav>
+        <p>
+          <strong>Effective Date:</strong> 22 December 2026 &nbsp;&middot;&nbsp;
+          <strong>App Package:</strong> <code>com.bastonyx.messenger</code> &nbsp;&middot;&nbsp;
+          <strong>Operator:</strong> Bastonyx Messenger Maintainer (Australia)
+        </p>
+        <p>
+          <strong>Direct Contact:</strong>
+          <a href="mailto:davudocal@gmail.com">davudocal@gmail.com</a>
+        </p>
+        <nav aria-label="Legal navigation">
           <a href="/">Open Bastonyx Messenger</a>
           <a href="/privacy-policy.html">Privacy Policy</a>
           <a href="/delete-account.html">Account &amp; Data Deletion</a>
         </nav>
       </header>
 
-      <h2>1. Acceptance of Terms</h2>
+      <h2>1. Acceptance of Terms &amp; Eligibility</h2>
       <p>
-        By accessing or installing Bastonyx Messenger, you agree to these Terms of Service and our
-        <a href="/privacy-policy.html">Privacy Policy</a>.
+        By accessing, installing, or using Bastonyx Messenger (across the web application or the
+        <code>com.bastonyx.messenger</code> Android application), you agree to be bound by these Terms of
+        Service ("Terms") and our <a href="/privacy-policy.html">Privacy Policy</a>. You represent that
+        you are at least 13 years old (or the minimum age of digital consent in your jurisdiction, if
+        higher) and have legal capacity—or parental/guardian consent where required—to enter into these
+        Terms. If you do not agree, do not access or use Bastonyx Messenger.
       </p>
 
-      <h2>2. Ephemeral Architecture &amp; User Responsibility for Keys</h2>
+      <h2>2. Software License &amp; Intellectual Property</h2>
       <p>
-        Bastonyx Messenger operates as a zero-knowledge, memory-only messaging workspace. Because we do not
-        store plaintext messages, backup passphrases, or private decryption keys on our servers,
-        <strong>we cannot recover lost .bstx backup passwords, 2FA recovery codes, or deleted invite tokens</strong>.
-        You are solely responsible for safeguarding your backup credentials and recovery codes.
+        Subject to your compliance with these Terms, we grant you a personal, non-exclusive,
+        non-transferable, revocable license to use Bastonyx Messenger for lawful personal or internal
+        organisational communication. You retain full ownership of all messages, files, voice notes, and
+        encrypted <code>.bstx</code> archives you create. The Bastonyx Messenger name, shield emblem, UI
+        design, and software compilation remain the intellectual property of the operator and its
+        licensors.
       </p>
 
-      <h2>3. Cryptographic Notice</h2>
+      <h2>3. Zero-Knowledge Architecture, Key Custody &amp; Network Limitations</h2>
+      <div class="card">
+        <strong>Important Irrecoverability Notice:</strong> Bastonyx Messenger is engineered so that
+        decrypted messages, private keys, and backup credentials never reach our servers. Consequently:
+        <ul>
+          <li><strong>No Credential Recovery:</strong> We cannot reset, bypass, or recover lost <code>.bstx</code> backup passwords, diceware passphrases, 256-bit encryption keys, local Lock Screen passphrases, RFC 6238 2FA secrets, single-use recovery codes, or client-side <code>BSTX1</code> invite secrets.</li>
+          <li><strong>Volatile Memory Workspace:</strong> Conversations and attachments in your active workspace reside in volatile RAM and clear automatically on page refresh, tab/app closure, or manual RAM wipe unless exported to an encrypted <code>.bstx</code> backup.</li>
+          <li><strong>No Built-In VPN or IP Hiding:</strong> Bastonyx encrypts message content end-to-end; it does not mask your network IP address during HTTPS connections or peer-to-peer WebRTC STUN/DTLS-SRTP audio and video calls.</li>
+        </ul>
+      </div>
+
+      <h2>4. Cryptographic Implementation &amp; Export Compliance</h2>
       <p>
-        Bastonyx Messenger implements end-to-end encryption using standard browser Web Crypto API primitives
-        (ECDH P-384, ECDSA P-384, HKDF-SHA384, AES-256-GCM, and PBKDF2-SHA256). The software is provided
-        without formal third-party FIPS 140-3 or government certification claims.
+        Bastonyx Messenger implements client-side cryptography using standard browser/WebView Web Crypto
+        API primitives (including ECDH P-384, ECDSA P-384, HKDF-SHA384/SHA256, AES-256-GCM,
+        PBKDF2-SHA256, HMAC-SHA1 RFC 6238 TOTP, and WebAuthn ES256/RS256). While curves and key lengths
+        align with published NIST / CNSA parameter sizes, <strong>Bastonyx Messenger has not undergone
+        formal FIPS 140-3, Common Criteria, or government defence certification</strong> and makes no
+        claim of government accreditation. You agree to comply with all applicable cryptographic import,
+        export, and use laws in your jurisdiction.
       </p>
 
-      <h2>4. Acceptable Use</h2>
+      <h2>5. Acceptable Use &amp; Relay Enforcement</h2>
+      <p>You agree not to use Bastonyx Messenger or its optional Cloud Relay infrastructure to:</p>
+      <ul>
+        <li>Engage in unlawful activity, child exploitation, terrorism, extortion, fraud, harassment, or distribution of non-consensual intimate imagery;</li>
+        <li>Transmit malware, exploit payloads, or automated denial-of-service / quota-exhaustion traffic against Firebase Authentication or Cloud Firestore;</li>
+        <li>Attempt to bypass Firestore security rules, impersonate other users, or probe accounts or rooms you are not authorised to join.</li>
+      </ul>
       <p>
-        You agree not to use Bastonyx Messenger for unlawful activities, harassment, malware distribution,
-        or automated abuse of the Cloud Relay infrastructure.
+        Although we cannot read end-to-end encrypted message content, we reserve the right to deactivate
+        abused invite codes, delete Cloud Relay rooms, or suspend Firebase Authentication access where we
+        receive valid legal process or detect automated infrastructure abuse or violations of these Terms.
       </p>
 
-      <h2>5. Termination &amp; Deletion</h2>
+      <h2>6. Third-Party Infrastructure Services</h2>
       <p>
-        You may stop using Bastonyx Messenger and permanently delete your cloud account and records at any time
-        via the in-app deletion tool or <a href="/delete-account.html">/delete-account.html</a>.
+        Optional multi-device features rely on third-party services operated by Google LLC—specifically
+        Firebase Authentication, Cloud Firestore, Google Drive APIs (<code>drive.file</code> scope), and
+        Google public STUN servers for WebRTC NAT traversal. Availability of those optional features
+        depends on Google's infrastructure and your compliance with applicable Google Terms of Service.
       </p>
+
+      <h2>7. Account Termination &amp; Data Deletion</h2>
+      <p>
+        You may stop using Bastonyx Messenger at any time. You can permanently delete your Cloud Relay
+        account, cryptographic profile, owned rooms, room memberships, and local browser records at any
+        time via <strong>Privacy Shield &rarr; Account &amp; Data &rarr; Delete Cloud Account</strong> or
+        by following the instructions at <a href="/delete-account.html">/delete-account.html</a>.
+      </p>
+
+      <h2>8. Disclaimer of Warranties &amp; Australian Consumer Law Statutory Guarantees</h2>
+      <p>
+        To the maximum extent permitted by applicable law, Bastonyx Messenger is provided free of charge
+        on an <strong>"AS IS"</strong> and <strong>"AS AVAILABLE"</strong> basis without warranties of
+        uninterrupted uptime, error-free delivery, or fitness for high-risk or life-safety environments
+        (such as emergency services dispatching).
+      </p>
+      <p>
+        <strong>Australian Consumer Law (ACL) Non-Excludable Rights:</strong> Nothing in these Terms
+        excludes, restricts, or modifies any consumer guarantee, right, or remedy conferred on you by the
+        <em>Australian Consumer Law</em> (Schedule 2 of the <em>Competition and Consumer Act 2010</em>
+        (Cth)) or any other applicable mandatory consumer protection statute in your jurisdiction that
+        cannot lawfully be excluded by agreement. Where our liability for breach of a statutory guarantee
+        can lawfully be limited, our liability is limited (at our option) to supplying the relevant
+        services again or paying the cost of having the services supplied again.
+      </p>
+
+      <h2>9. Limitation of Liability</h2>
+      <p>
+        Subject to Section 8 (including non-excludable rights under the Australian Consumer Law or other
+        mandatory local law), neither the Bastonyx Messenger Maintainer nor its contributors shall be
+        liable for any indirect, incidental, consequential, special, or exemplary damages, or for any loss
+        of data resulting from volatile RAM clearance, expired burn timers, or lost user encryption
+        credentials. To the fullest extent permitted by law, our aggregate liability arising out of or
+        relating to your use of Bastonyx Messenger shall not exceed the greater of <strong>AUD $0.00</strong>
+        or the total fees actually paid by you to us for the service in the twelve (12) months preceding
+        the claim.
+      </p>
+
+      <h2>10. Indemnification</h2>
+      <p>
+        To the extent permitted by applicable law, you agree to indemnify and hold harmless the Bastonyx
+        Messenger Maintainer from third-party claims, liabilities, and reasonable legal costs directly
+        arising from your unlawful misuse of the Cloud Relay infrastructure or breach of Section 5
+        (Acceptable Use).
+      </p>
+
+      <h2>11. Governing Law, Dispute Resolution &amp; Severability</h2>
+      <p>
+        These Terms are governed by the laws in force in Australia, without prejudice to mandatory
+        consumer protection laws that apply in your country of residence. Before initiating formal
+        proceedings, you agree to contact us at
+        <a href="mailto:davudocal@gmail.com">davudocal@gmail.com</a> with a brief written description of
+        any dispute so we can attempt to resolve it informally within 30 days. If any provision of these
+        Terms is held invalid or unenforceable, that provision will be enforced to the maximum permissible
+        extent and the remaining provisions will remain in full force and effect.
+      </p>
+
+      <h2>12. Changes to These Terms</h2>
+      <p>
+        We may update these Terms from time to time. Updated Terms will be posted at
+        <code>/terms.html</code> with a revised <strong>Effective Date</strong>. Continued use of
+        Bastonyx Messenger after an update takes effect constitutes acceptance of the revised Terms.
+      </p>
+
+      <footer>
+        Bastonyx Messenger (<code>com.bastonyx.messenger</code>) &middot; Legal &amp; support contact:
+        <a href="mailto:davudocal@gmail.com">davudocal@gmail.com</a>
+      </footer>
     </main>
   </body>
 </html>

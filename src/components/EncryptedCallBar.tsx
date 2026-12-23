@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { publishCallSignal, subscribeRoomCallSignals } from '../lib/relaySync';
-import { buildWebRtcIceConfig } from '../lib/webrtcConfig';
+import { buildWebRtcIceConfig, deriveCallSasCode } from '../lib/webrtcConfig';
 
 interface EncryptedCallBarProps {
   threadId: string;
@@ -25,7 +25,6 @@ interface EncryptedCallBarProps {
   onEndCall: () => void;
 }
 
-const KEY_ROTATION_SECONDS = 15;
 const ICE_BUNDLE = buildWebRtcIceConfig();
 
 export default function EncryptedCallBar({
@@ -38,8 +37,6 @@ export default function EncryptedCallBar({
   onEndCall,
 }: EncryptedCallBarProps) {
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [rotationCountdown, setRotationCountdown] = useState(KEY_ROTATION_SECONDS);
-  const [keyEpoch, setKeyEpoch] = useState(1);
   const [muted, setMuted] = useState(false);
   const [videoEnabled, setVideoEnabled] = useState(mode === 'video');
   const [privacyCurtain, setPrivacyCurtain] = useState(false);
@@ -49,6 +46,12 @@ export default function EncryptedCallBar({
     isCloudRoom ? 'WebRTC signaling ready' : 'Local isolated loop'
   );
   const [hasRemoteStream, setHasRemoteStream] = useState(false);
+  const [localSdp, setLocalSdp] = useState<string | null>(null);
+  const [remoteSdp, setRemoteSdp] = useState<string | null>(null);
+  const [sasInfo, setSasInfo] = useState<{ sas: string; verifiedByDtls: boolean }>({
+    sas: '----',
+    verifiedByDtls: false,
+  });
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -58,24 +61,23 @@ export default function EncryptedCallBar({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
 
-  const sasCode = useMemo(() => {
-    const clean = safetyNumber.replace(/[^0-9A-F]/gi, '').toUpperCase();
-    const a = clean.slice(0, 4) || '7F4A';
-    const b = clean.slice(4, 8) || '92C1';
-    const c = (keyEpoch * 137 + 0x1a2b).toString(16).toUpperCase().slice(-4);
-    return `${a}-${b}-${c}`;
-  }, [safetyNumber, keyEpoch]);
+  useEffect(() => {
+    let active = true;
+    void deriveCallSasCode({
+      localSdp,
+      remoteSdp,
+      fallbackSafetyNumber: safetyNumber,
+    }).then((res) => {
+      if (active) setSasInfo(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [localSdp, remoteSdp, safetyNumber]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
       setElapsedSec((prev) => prev + 1);
-      setRotationCountdown((prev) => {
-        if (prev <= 1) {
-          setKeyEpoch((epoch) => epoch + 1);
-          return KEY_ROTATION_SECONDS;
-        }
-        return prev - 1;
-      });
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -226,8 +228,10 @@ export default function EncryptedCallBar({
               callIdRef.current = sig.callId;
               const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
               await pc.setRemoteDescription(desc);
+              if (active) setRemoteSdp(desc.sdp ?? null);
               const answer = await pc.createAnswer();
               await pc.setLocalDescription(answer);
+              if (active) setLocalSdp(answer.sdp ?? null);
               await publishCallSignal({
                 roomId: threadId,
                 callId: sig.callId,
@@ -240,6 +244,7 @@ export default function EncryptedCallBar({
             } else if (sig.signalType === 'answer' && pc.signalingState === 'have-local-offer') {
               const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
               await pc.setRemoteDescription(desc);
+              if (active) setRemoteSdp(desc.sdp ?? null);
               setRtcState(`Connected with ${sig.senderName}`);
             } else if (sig.signalType === 'ice') {
               const candidate = JSON.parse(sig.payload) as RTCIceCandidateInit;
@@ -259,6 +264,7 @@ export default function EncryptedCallBar({
             offerToReceiveVideo: mode === 'video',
           });
           await pc.setLocalDescription(offer);
+          if (active) setLocalSdp(offer.sdp ?? null);
           await publishCallSignal({
             roomId: threadId,
             callId: callIdRef.current,
@@ -320,11 +326,11 @@ export default function EncryptedCallBar({
               </span>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-app-muted">
-              <span className="font-mono tabular-nums">SAS {sasCode}</span>
+              <span className="font-mono tabular-nums">SAS {sasInfo.sas}</span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                 <KeyRound className="h-3 w-3 text-app-accent" />
-                E{keyEpoch} ({rotationCountdown}s)
+                {sasInfo.verifiedByDtls ? 'DTLS-SRTP Fingerprint' : 'DTLS-SRTP Ready'}
               </span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1">

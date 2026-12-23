@@ -5,22 +5,22 @@ BASTONYX MESSENGER — FEATURE LIST (v2.0.0)
 -----------------------------------------
 - CNSA-Aligned Encryption: Per-thread ephemeral ECDH P-384 key agreement with HKDF-SHA384 key derivation, AES-256-GCM authenticated encryption, and ECDSA P-384 per-message cryptographic signatures.
 - Direct & Group Cloud Relay Rooms: Create or join encrypted rooms with wrapped per-member room seeds so only ciphertext is relayed through Firestore.
-- Automatic Burn Timers: Configurable message expiration (1 minute to 1 hour) with automatic local memory sweeping and server-side TTL expiration.
+- Automatic Burn Timers: Configurable message expiration (1 minute to 1 hour) with automatic 1-second local memory sweeping and server-side Firestore TTL (expireAt) expiration.
 - Encrypted Voice Notes: Record, play back, and send encrypted voice messages directly in volatile memory.
-- Live Encrypted Audio & Video Calls: Peer-to-peer WebRTC voice and video calling over encrypted signaling channels with Short Authentication String (SAS) verification and 15-second media key rotation.
+- Live Encrypted Audio & Video Calls: Direct peer-to-peer WebRTC DTLS-SRTP voice and video calling (via Google STUN discovery) over AES-256-GCM encrypted signaling channels with SHA-256 DTLS SDP certificate fingerprint Short Authentication String (SAS) verification.
 - Crypto Audit Drawer: Inspect per-message cipher metadata, key fingerprints, and ECDSA P-384 signature verification status on any thread.
 
 2. AUTHENTICATION, PRIVACY & ACCESS CONTROLS
 --------------------------------------------
-- Biometric & Passkey Sign-In (WebAuthn FIDO2): One-tap setup and unlock via Face ID, Touch ID, Windows Hello, Android Fingerprint, or hardware FIDO2 security keys (ES256/RS256) with full challenge, origin, RP ID, and monotonic sign-count verification.
-- Passphrase & 2FA Lock Screen: Optional SHA-384 identity passphrase with 6-digit TOTP authenticator verification and single-use recovery codes.
-- Memory-Only Vault: Zero browser disk persistence for decrypted messages, keys, or media attachments; session state clears automatically on reload or tab close.
+- Biometric & Passkey Sign-In (WebAuthn FIDO2): One-tap setup and unlock via Face ID, Touch ID, Windows Hello, Android Biometrics, or hardware FIDO2 security keys (ES256/RS256) with full challenge, origin, RP ID, and monotonic sign-count verification.
+- Passphrase & RFC 6238 2FA Lock Screen: Optional salted SHA-384 identity passphrase with standards-compliant 6-digit RFC 6238 TOTP (HMAC-SHA1, otpauth:// URI) authenticator verification and single-use recovery codes.
+- Memory-Only Message Vault: Zero browser disk persistence for decrypted messages, private P-384 keys, unwrapped room keys, Google Drive OAuth tokens, or media attachments; workspace RAM clears automatically on reload or tab close (while optional lock-screen credentials and UI font/density preferences stay local-only in localStorage).
 - Tab-Switch Privacy Curtain: Automatic screen blur/masking whenever the browser tab loses focus.
-- Autonomous Privacy Shield: Background network masking rotation (blinded relay IP and local virtual MAC), multi-passkey management, and one-click local/cloud account and data deletion.
+- Privacy Shield & Self-Service Deletion: On-demand ephemeral ECDH/ECDSA P-384 RAM session key rotation, multi-passkey management, and one-click local storage clearance or permanent paginated Cloud Account & Firestore room/subcollection deletion.
 
 3. BACKUPS, FILES, CONTACTS & WORKSPACE TOOLS
 ---------------------------------------------
-- Encrypted .bstx Vault Backups: Export and restore conversations, attachments, contacts, and themes inside binary .bstx archives encrypted with AES-256-GCM, 600,000-round PBKDF2-SHA256 key derivation, and an authenticated 48-byte AAD header (with dry-run integrity inspection).
+- Encrypted .bstx Vault Backups: Export and restore conversations, attachments, contacts, and themes inside binary .bstx archives encrypted with AES-256-GCM, 600,000-round PBKDF2-SHA256 (or HKDF-SHA256 256-bit key mode), and an authenticated 48-byte AAD header (with dry-run integrity inspection).
 - Private Google Drive Sync: Optional two-way .bstx backup sync using the least-privilege drive.file OAuth scope.
 - Contacts & Invite Management: Add contacts, verify identity fingerprints, and manage encrypted group room invites.
 - Encrypted Files Vault: Browse, preview, and download shared images, documents, and voice notes from active threads.

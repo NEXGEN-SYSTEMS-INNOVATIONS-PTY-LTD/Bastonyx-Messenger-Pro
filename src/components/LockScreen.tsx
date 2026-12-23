@@ -6,6 +6,7 @@ import {
   hashPassphrase,
   hashRecoveryCode,
   saveLocalAccount,
+  verifyTotpCode,
   type LocalAccountRecord,
 } from '../lib/autonomousShield';
 import {
@@ -121,8 +122,8 @@ export default function LockScreen({ account, onUnlock }: LockScreenProps) {
           return;
         }
 
-        const expectedTotp = await computeTotpCode(account.twoFaSecret);
-        if (totpCode.trim() !== expectedTotp) {
+        const validTotp = await verifyTotpCode(account.twoFaSecret, totpCode);
+        if (!validTotp) {
           setError('Invalid 6-digit TOTP verification code.');
           return;
         }

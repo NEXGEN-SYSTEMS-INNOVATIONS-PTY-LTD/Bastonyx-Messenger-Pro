@@ -34,15 +34,7 @@ Bastonyx Messenger separates its **Web PWA Build** (`npm run build:web` → `dis
      - Add `yourdomain.com` to **Authorized domains**.
      - Publish the OAuth consent screen from **Testing** to **In Production** (confirming `https://www.googleapis.com/auth/drive.file` least-privilege scope).
 
-## 3. Configure WebRTC TURN Server (Recommended for 4G/5G Mobile Calls)
-Set these environment variables in your production build environment (see `.env.example`):
-```bash
-VITE_TURN_URLS=turns:turn.yourdomain.com:5349?transport=tcp,turn:turn.yourdomain.com:3478?transport=udp
-VITE_TURN_USERNAME=<turn-username>
-VITE_TURN_CREDENTIAL=<turn-credential>
-```
-
-## 4. Build the Separate Android WebView App (`.aab` & `.apk`)
+## 3. Build the Separate Android WebView App (`.aab` & `.apk`)
 1. Sync fresh Android assets (disables PWA service workers inside the WebView container and wipes predated files):
    ```bash
    npm run build:app
@@ -59,18 +51,17 @@ VITE_TURN_CREDENTIAL=<turn-credential>
 3. Upload `android/app/build/outputs/bundle/release/app-release.aab` to **Google Play Console -> Testing -> Closed testing** (personal Play accounts require 14 days with >= 12 opted-in testers before production promotion).
 4. Optional: After publishing a signed `.apk` on GitHub Releases, set `VITE_ANDROID_APK_URL` and `VITE_ANDROID_APK_SHA256` in your web deployment environment variables so the website's Download section links straight to the verified release.
 
-## 5. Google Play Console Data Safety & Policy Form Reference
+## 4. Google Play Console Data Safety & Policy Form Reference
 - **Privacy Policy URL**: `https://app.yourdomain.com/privacy-policy.html`
 - **Account Deletion URL**: `https://app.yourdomain.com/delete-account.html`
 - **Data Encrypted in Transit**: Yes (HTTPS + WebRTC DTLS-SRTP + client-side AES-256-GCM / ECDH P-384)
-- **Users Can Request Data Deletion**: Yes (in-app Account & Security -> Delete Cloud Account & Data)
+- **Users Can Request Data Deletion**: Yes (in-app `Privacy Shield -> Account & Data -> Delete Cloud Account` and `/delete-account.html`)
 - **Data Shared with Third Parties for Ads/Tracking**: No
 - **Permissions Declared**: `RECORD_AUDIO` (voice notes & calls), `CAMERA` (optional video calls), `USE_BIOMETRIC` (hardware unlock)
 
-## 6. Estimated Production Costs (AUD)
+## 5. Estimated Production Costs (AUD)
 | Item | Estimated Cost (AUD) | Notes |
 | :--- | :--- | :--- |
 | Google Play Console Developer Account | ~A$38–$40 (one-time) | US$25 Google registration fee |
 | Custom Domain (`.com` / `.com.au`) | ~A$18–$25 / year | Production HTTPS domain & OAuth branding |
 | Web Hosting & Firebase (Spark/Free tier) | A$0 / month | Free daily quotas; Blaze pay-as-you-go ~A$15–$45/mo at scale |
-| Managed TURN Relay (or small `coturn` VPS) | ~A$10–$45 / month | Ensures 4G/5G symmetric NAT video/voice reliability |

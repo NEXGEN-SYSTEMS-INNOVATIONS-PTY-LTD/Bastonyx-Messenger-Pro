@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AutonomousShieldState, LocalAccountRecord } from '../lib/autonomousShield';
+import { LEGAL_EFFECTIVE_DATE, OPERATOR_LABEL, SUPPORT_EMAIL } from '../lib/brand';
 import {
   applyVerifiedSignCount,
   detectPlatformBiometricLabel,
@@ -48,20 +49,20 @@ interface HelpAboutModalProps {
 
 const FAQ_ITEMS = [
   {
-    q: 'Are conversations or attachments written to browser storage?',
-    a: 'No. Local messages, decryption keys, and attachment blobs stay strictly in volatile JavaScript memory (RAM). Reloading clears them unless you seal an encrypted .bstx backup.',
+    q: 'What stays in RAM vs. local browser storage?',
+    a: 'Decrypted conversations, message keys, attachment blobs, voice notes, and Google Drive OAuth access tokens stay strictly in volatile JavaScript memory (RAM). Browser localStorage holds only UI preferences (font/density) and your optional local lock-screen account hash/TOTP/WebAuthn public key metadata. When you opt into Google Sign-In, Firebase Auth stores your sign-in session in browser IndexedDB until you sign out.',
   },
   {
     q: 'How does zero-knowledge Cloud Relay encryption work?',
-    a: 'Cloud rooms wrap each room seed individually per member using ephemeral ECDH P-384 + HKDF-SHA384 + AES-256-GCM. Invite tokens keep their decryption secret client-side, so Firestore stores only ciphertext packets and wrapped envelopes—never raw room seeds or plaintext.',
+    a: 'Cloud rooms wrap each room seed individually per member using ephemeral ECDH P-384 + HKDF-SHA384 + AES-256-GCM. Invite tokens keep their decryption secret client-side, so Firestore stores only ciphertext packets, wrapped envelopes, and routing metadata (room title, sender UID/handle, timestamps)—never raw room seeds or message plaintext.',
   },
   {
-    q: 'How are .bstx backup files secured?',
-    a: 'Password and passphrase backups derive keys with 600,000 PBKDF2-SHA256 iterations; 256-bit key mode uses HKDF-SHA256. The 48-byte binary header is authenticated as AES-256-GCM AAD. Google Drive sync uses only the least-privilege drive.file scope.',
+    q: 'Does Bastonyx include a VPN or hide my IP address?',
+    a: 'No. Bastonyx encrypts message content end-to-end on your device, not network routing. HTTPS requests connect directly to Google Firebase/Drive, and peer-to-peer WebRTC calls use Google STUN servers (which expose participating peers’ IP addresses to STUN and to each other during calls). Use a trusted system-level VPN if you require IP masking.',
   },
   {
     q: 'How does automatic message expiration work?',
-    a: 'Every outgoing message carries a burn timer between 1 minute and 1 hour. Local memory sweeps every second, and Cloud Relay packets plus WebRTC call signals carry Firestore TTL expireAt timestamps for server-side expiration.',
+    a: 'Every outgoing message carries a burn timer (1 minute to 1 hour). Local memory purges expired messages every second, and Cloud Relay packets plus WebRTC call signals (10m) write Firestore expireAt timestamps for automated background Google Cloud TTL purging (typically completed within 24–72 hours after expiration) or immediate deletion when you delete a message or account.',
   },
 ];
 
@@ -273,21 +274,21 @@ export default function HelpAboutModal({
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border border-app-border bg-app-bg p-3.5">
-                  <div className="text-xs text-app-muted">Blinded Relay IP</div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-app-ink tabular-nums">
-                    {shield.maskedIp}
+                  <div className="text-xs text-app-muted">Ephemeral P-384 Key Fingerprint</div>
+                  <div className="mt-1 truncate font-mono text-xs font-semibold text-app-ink tabular-nums">
+                    {shield.sessionFingerprint || 'Initializing in RAM…'}
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-app-muted tabular-nums">
-                    Exit {shield.exitNode} · {shield.latencyMs}ms
+                  <div className="mt-1 font-mono text-[11px] text-app-muted tabular-nums">
+                    RAM key rotations this session: {shield.keyRotations}
                   </div>
                 </div>
                 <div className="rounded-lg border border-app-border bg-app-bg p-3.5">
-                  <div className="text-xs text-app-muted">Virtual IEEE-802 MAC</div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-app-ink tabular-nums">
-                    {shield.virtualMac}
+                  <div className="text-xs text-app-muted">Network &amp; Call Transport</div>
+                  <div className="mt-1 font-mono text-xs font-semibold text-app-ink">
+                    HTTPS TLS · {iceBundle.summary}
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-app-muted tabular-nums">
-                    Rotations this session: {shield.macRotations}
+                  <div className="mt-1 text-[11px] text-app-muted">
+                    Content E2EE active · No built-in VPN/IP proxy
                   </div>
                 </div>
               </div>
@@ -502,7 +503,7 @@ export default function HelpAboutModal({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-app-btn px-4 py-2 text-xs font-semibold text-app-btn-fg"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  Rotate Relay IP &amp; Virtual MAC Now
+                  Rotate Ephemeral P-384 Keys Now
                 </button>
               </div>
             </div>
@@ -510,29 +511,27 @@ export default function HelpAboutModal({
 
           {tab === 'account' && (
             <div className="space-y-4">
-              {/* Local Identity Lock Screen record */}
+              {/* Local Device Data & Preferences */}
               <div className="rounded-lg border border-app-border bg-app-bg p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-sm font-semibold text-app-ink">
-                      Local Device Identity &amp; Lock Screen
+                      Local Device Identity &amp; Browser Preferences
                     </div>
                     <div className="mt-0.5 text-xs text-app-muted">
                       {account
-                        ? `Configured locally for ${account.displayName} (${account.identifier}).`
-                        : 'No local identity lock screen record stored on this device.'}
+                        ? `Stored locally for ${account.displayName} (${account.identifier}) alongside font and density preferences.`
+                        : 'No local identity lock screen saved. Only local font/display density preferences may be stored in localStorage.'}
                     </div>
                   </div>
-                  {account && (
-                    <button
-                      type="button"
-                      onClick={onClearLocalAccount}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs font-medium text-app-ink hover:border-red-500/40 hover:text-red-400 whitespace-nowrap"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Remove Local Identity
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={onClearLocalAccount}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs font-medium text-app-ink hover:border-red-500/40 hover:text-red-400 whitespace-nowrap"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {account ? 'Remove Local Identity & Prefs' : 'Clear Local Preferences'}
+                  </button>
                 </div>
               </div>
 
@@ -595,8 +594,8 @@ export default function HelpAboutModal({
                 ) : (
                   <div className="rounded-md border border-app-border bg-app-bg px-3 py-2 text-xs text-app-muted">
                     You are not currently signed in with Google. Sign in via{' '}
-                    <strong className="text-app-ink">Backups</strong> to delete an existing cloud
-                    account, or review{' '}
+                    <strong className="text-app-ink">Backups</strong> (or the Sign Up / Log In
+                    screen) to delete an existing cloud account immediately, review{' '}
                     <a
                       href={deletionPolicyUrl}
                       target="_blank"
@@ -604,6 +603,13 @@ export default function HelpAboutModal({
                       className="text-app-accent underline"
                     >
                       public deletion instructions
+                    </a>
+                    , or email{' '}
+                    <a
+                      href={`mailto:${SUPPORT_EMAIL}?subject=Bastonyx%20Account%20Deletion%20Request`}
+                      className="text-app-accent underline"
+                    >
+                      {SUPPORT_EMAIL}
                     </a>
                     .
                   </div>
@@ -643,7 +649,7 @@ export default function HelpAboutModal({
               {/* Security Summary */}
               <div className="rounded-lg border border-app-border bg-app-bg p-4 space-y-2">
                 <div className="text-xs font-semibold text-app-ink">
-                  Security Summary
+                  Security &amp; Compliance Summary
                 </div>
                 <ul className="space-y-1.5 text-xs text-app-muted">
                   <li className="flex items-center gap-2">
@@ -652,15 +658,25 @@ export default function HelpAboutModal({
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-app-accent" />
-                    <span>Firestore TTL (expireAt) written on all packets &amp; WebRTC signals</span>
+                    <span>RFC 6238 HMAC-SHA1 TOTP 2FA &amp; WebAuthn FIDO2 verification</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-app-accent" />
-                    <span>In-app &amp; public Account/Data Deletion + Privacy Policy ready</span>
+                    <span>Client burn timers (1m–1h) + Firestore TTL (expireAt) markers</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-app-accent" />
-                    <span>WebRTC ICE Transport: {iceBundle.summary}</span>
+                    <span>WebRTC ICE Transport: {iceBundle.summary} · DTLS-SRTP media</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-app-accent" />
+                    <span>
+                      {OPERATOR_LABEL} · Contact:{' '}
+                      <a href={`mailto:${SUPPORT_EMAIL}`} className="text-app-accent underline">
+                        {SUPPORT_EMAIL}
+                      </a>{' '}
+                      · Effective {LEGAL_EFFECTIVE_DATE}
+                    </span>
                   </li>
                 </ul>
               </div>

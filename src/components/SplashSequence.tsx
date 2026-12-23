@@ -192,7 +192,7 @@ export default function SplashSequence({ onComplete }: SplashSequenceProps) {
               Bastonyx Messenger
             </div>
             <p className="mt-1 text-xs text-app-muted">
-              Military Grade Encryption · Secure Anonymity
+              End-to-End Encrypted · Memory-Only Workspace
             </p>
           </div>
         </div>

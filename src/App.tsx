@@ -32,10 +32,11 @@ import ThemesView from './components/ThemesView';
 import TranscriptsView from './components/TranscriptsView';
 import WebsiteHome from './components/WebsiteHome';
 import {
+  FONT_OPTIONS,
   applyFontPreference,
+  clearAllLocalStorageData,
   clearLocalAccount,
-  generateLocalVirtualMac,
-  generateMaskedNetwork,
+  createInitialShieldState,
   loadFontPreference,
   loadLocalAccount,
   saveLocalAccount,
@@ -45,6 +46,7 @@ import {
 } from './lib/autonomousShield';
 import { BRAND_LOGO_URL } from './lib/brand';
 import {
+  clearDisplayDensityPreference,
   loadDisplayDensityPreference,
   saveDisplayDensityPreference,
   useAdaptiveDisplay,
@@ -134,6 +136,7 @@ function getInitialSurfaceMode(): SurfaceMode {
     }
     if (
       params.get('app') === '1' ||
+      params.get('autostart') === '1' ||
       (params.get('view') && VALID_VIEWS.has(params.get('view') as ActiveView))
     ) {
       return 'app';
@@ -195,14 +198,7 @@ export default function App() {
   const [driveAccessToken, setDriveAccessToken] = useState<string | null>(null);
   const [relayIdentityReady, setRelayIdentityReady] = useState(false);
 
-  const [shield, setShield] = useState<AutonomousShieldState>(() => {
-    const net = generateMaskedNetwork();
-    return {
-      ...net,
-      virtualMac: generateLocalVirtualMac(),
-      macRotations: 1,
-    };
-  });
+  const [shield, setShield] = useState<AutonomousShieldState>(() => createInitialShieldState());
 
   const [toasts, setToasts] = useState<ToastNotification[]>([]);
   const [blobVersion, setBlobVersion] = useState(0);
@@ -266,6 +262,11 @@ export default function App() {
 
       relayIdentityRef.current = identityBundle;
       selfFingerprintRef.current = identityBundle.fingerprint;
+      setShield((prev) => ({
+        ...prev,
+        sessionFingerprint: identityBundle.fingerprint,
+        lastRotatedAt: new Date().toISOString(),
+      }));
       setRelayIdentityReady(true);
       setContacts(initialContacts);
 
@@ -544,23 +545,37 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Autonomous Privacy Shield background IP (90s) & virtual MAC (5m) rotation
-  useEffect(() => {
-    const ipTimer = window.setInterval(() => {
-      setShield((prev) => ({ ...prev, ...generateMaskedNetwork() }));
-    }, 90_000);
-    const macTimer = window.setInterval(() => {
-      setShield((prev) => ({
-        ...prev,
-        virtualMac: generateLocalVirtualMac(),
-        macRotations: prev.macRotations + 1,
-      }));
-    }, 300_000);
-    return () => {
-      window.clearInterval(ipTimer);
-      window.clearInterval(macTimer);
-    };
-  }, []);
+  // Real on-demand ephemeral ECDH/ECDSA P-384 session identity keypair rotation
+  const handleRotateSessionIdentity = useCallback(async () => {
+    const freshBundle = await generateRelayIdentityBundle();
+    relayIdentityRef.current = freshBundle;
+    selfFingerprintRef.current = freshBundle.fingerprint;
+    setShield((prev) => ({
+      sessionFingerprint: freshBundle.fingerprint,
+      keyRotations: prev.keyRotations + 1,
+      lastRotatedAt: new Date().toISOString(),
+    }));
+
+    if (googleUser) {
+      publishedUidRef.current = googleUser.uid;
+      await publishPublicKeyProfile({
+        uid: googleUser.uid,
+        displayName: currentUserName,
+        handle: currentUserHandle,
+        publicKeySpkiBase64: freshBundle.publicKeySpkiBase64,
+        signingKeySpkiBase64: freshBundle.signingKeySpkiBase64,
+        fingerprint: freshBundle.fingerprint,
+      }).catch((err) => {
+        console.warn('Could not update rotated public key profile:', err);
+      });
+    }
+
+    notify(
+      'info',
+      'Ephemeral P-384 keys rotated',
+      `New session key fingerprint ${freshBundle.fingerprint.slice(0, 19)} active in RAM.`
+    );
+  }, [googleUser, currentUserName, currentUserHandle, notify]);
 
   // Tab-switch privacy blur
   useEffect(() => {
@@ -1185,14 +1200,29 @@ export default function App() {
 
   const handleClearLocalAccount = useCallback(() => {
     clearLocalAccount();
+    clearAllLocalStorageData();
+    clearDisplayDensityPreference();
+    const defaultFont = { fontFamily: FONT_OPTIONS[0].value, fontSizePx: 14 };
+    setFontPref(defaultFont);
+    applyFontPreference(defaultFont, false);
+    setDensityMode('auto');
     setAccount(null);
     setIsLocked(false);
-    notify('info', 'Local identity removed', 'Lock screen credentials deleted from this device.');
+    notify(
+      'info',
+      'Local device data removed',
+      'Cleared local identity lock screen, WebAuthn metadata, and UI preferences from localStorage.'
+    );
   }, [notify]);
 
   const handleDeleteCloudAccount = useCallback(async () => {
     const report = await deleteCloudAccountAndData();
-    clearLocalAccount();
+    clearAllLocalStorageData();
+    clearDisplayDensityPreference();
+    const defaultFont = { fontFamily: FONT_OPTIONS[0].value, fontSizePx: 14 };
+    setFontPref(defaultFont);
+    applyFontPreference(defaultFont, false);
+    setDensityMode('auto');
     setAccount(null);
     setIsLocked(false);
     setGoogleUser(null);
@@ -1208,7 +1238,7 @@ export default function App() {
     notify(
       'success',
       'Cloud account & data permanently deleted',
-      `Removed profile, ${report.leftRooms} room membership(s), ${report.deletedOwnedRooms} owned room(s), and Auth account.`
+      `Removed profile, ${report.leftRooms} room membership(s), ${report.deletedOwnedRooms} owned room(s), Auth account, and local storage.`
     );
   }, [notify]);
 
@@ -1257,7 +1287,9 @@ export default function App() {
             <span className="truncate">Privacy Shield</span>
           </div>
           <div className="mt-0.5 truncate font-mono text-[11px] text-app-muted tabular-nums">
-            {shield.exitNode} · {shield.maskedIp}
+            {shield.sessionFingerprint
+              ? `P-384 · ${shield.sessionFingerprint.slice(0, 14)}`
+              : 'P-384 RAM Session'}
           </div>
         </div>
       </button>
@@ -1662,12 +1694,7 @@ export default function App() {
           privacyBlurEnabled={privacyBlurEnabled}
           onTogglePrivacyBlur={setPrivacyBlurEnabled}
           onRotateShield={() => {
-            setShield((prev) => ({
-              ...generateMaskedNetwork(),
-              virtualMac: generateLocalVirtualMac(),
-              macRotations: prev.macRotations + 1,
-            }));
-            notify('info', 'Privacy Shield rotated', 'New blinded relay IP and virtual MAC active.');
+            void handleRotateSessionIdentity();
           }}
           onOpenAccountSetup={() => setShowOnboarding(true)}
           onUpdateAccount={(updated) => {
