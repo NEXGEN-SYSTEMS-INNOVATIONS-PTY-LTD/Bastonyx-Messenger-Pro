@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#070b14" />
+    <title>Messenger dashboard - Bastonyx Messenger</title>
+    <link rel="stylesheet" href="/dashboard.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">B</span>
+        <div>
+          <p class="eyebrow">Bastonyx</p>
+          <p class="brand-name">Messenger</p>
+        </div>
+      </div>
+      <nav aria-label="Primary navigation">
+        <button class="nav-button is-active" type="button" aria-current="page">Chats</button>
+        <button class="nav-button" type="button" data-scroll-target="contacts">Contacts</button>
+      </nav>
+    </header>
+
+    <main id="main-content" class="dashboard" tabindex="-1">
+      <h1>Messenger dashboard</h1>
+
+      <form class="search-form" role="search" id="search-form">
+        <label for="conversation-search">Search conversations</label>
+        <div class="search-row">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
+            <path d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Zm5-2.5L21 21" />
+          </svg>
+          <input
+            id="conversation-search"
+            name="query"
+            type="search"
+            autocomplete="off"
+            placeholder="Search names or messages"
+          />
+        </div>
+      </form>
+
+      <div class="summary-grid" aria-label="Messenger summary">
+        <article class="summary-card">
+          <p>Conversations</p>
+          <strong id="conversation-count">4</strong>
+        </article>
+        <article class="summary-card">
+          <p>Unread</p>
+          <strong id="unread-count">3</strong>
+        </article>
+        <article class="summary-card">
+          <p>Contacts</p>
+          <strong id="contact-count">5</strong>
+        </article>
+      </div>
+
+      <div class="dashboard-grid">
+        <aside class="panel conversations-panel" aria-labelledby="conversations-heading">
+          <div class="panel-heading">
+            <h2 id="conversations-heading">Conversations</h2>
+            <span id="visible-count" class="count-label">4 shown</span>
+          </div>
+          <ul id="conversation-list" class="conversation-list"></ul>
+          <p id="no-results" class="empty-state" hidden>No conversations found.</p>
+        </aside>
+
+        <section class="panel thread-panel" aria-labelledby="thread-heading">
+          <div class="thread-header">
+            <div>
+              <p class="eyebrow">Active conversation</p>
+              <h2 id="thread-heading">Avery Stone</h2>
+            </div>
+            <span id="thread-status" class="status">Online</span>
+          </div>
+          <ol id="message-list" class="message-list" aria-label="Messages with Avery Stone"></ol>
+        </section>
+
+        <aside id="contacts" class="panel contacts-panel" aria-labelledby="contacts-heading">
+          <div class="panel-heading">
+            <h2 id="contacts-heading">Contacts</h2>
+            <span class="count-label">5 total</span>
+          </div>
+          <ul id="contact-list" class="contact-list"></ul>
+        </aside>
+      </div>
+
+      <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+    </main>
+
+    <script src="/dashboard.js" defer></script>
+  </body>
+</html>

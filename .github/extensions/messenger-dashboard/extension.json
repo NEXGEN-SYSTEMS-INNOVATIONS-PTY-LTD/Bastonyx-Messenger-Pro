@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "messenger-dashboard",
+      "displayName": "Messenger Dashboard",
+      "description": "Browse conversations, contacts, and message history.",
+      "actions": [
+        {
+          "name": "refresh",
+          "description": "Refresh the dashboard summary and list counts."
+        }
+      ]
+    }
+  ]
+}
