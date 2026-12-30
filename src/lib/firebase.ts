@@ -7,7 +7,18 @@ import {
   initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import firebaseConfigJson from '../../firebase-applet-config.json';
+
+const apiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim();
+
+if (!apiKey) {
+  throw new Error('VITE_FIREBASE_API_KEY is required');
+}
+
+const firebaseConfig = {
+  ...firebaseConfigJson,
+  apiKey,
+};
 
 export const firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
