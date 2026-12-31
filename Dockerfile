@@ -8,7 +8,7 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 # Optional public runtime build arguments (pass via --build-arg or CI vars)
-ARG VITE_APP_ORIGIN=""
+ARG VITE_APP_ORIGIN="/bastonyxmessenger.com"
 ARG VITE_PRIVACY_POLICY_URL="/privacy-policy.html"
 ARG VITE_ACCOUNT_DELETION_URL="/delete-account.html"
 ARG VITE_TERMS_URL="/terms.html"
