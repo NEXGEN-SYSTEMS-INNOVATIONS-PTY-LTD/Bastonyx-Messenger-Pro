@@ -18,8 +18,7 @@ Please report suspected vulnerabilities privately by emailing
 
 Include a clear description, affected component or version, reproduction
 steps, expected behavior, observed behavior, and any relevant logs or proof of
-concept. Do not publicly disclose a vulnerability or test it against other
-users' accounts, messages, or data before we respond.
+concept. Do not publicly disclose a vulnerability before we respond and coordinate a fix. Never test a vulnerability against other users' accounts, messages, or data without explicit authorization, regardless of whether we have responded.
 
 The maintainer will acknowledge reports within 7 days and aim to provide an
 initial assessment within 14 days. Accepted reports are prioritized based on
